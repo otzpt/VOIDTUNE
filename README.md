@@ -4,6 +4,14 @@ Windows optimization and debloating tool for gamers and power users.
 
 VOIDTUNE is a native WinUI 3 application built in C#/.NET 8. It provides reversible system tweaks, diagnostics, service management, and debloating for Windows 10/11.
 
+## About this project
+
+This is vibecoded and made for my own personal use. It is on GitHub so that
+anyone looking for something like it can use it, and because GitHub gives me
+version control and a backup of the code. The tweaks are not proven to help on
+every machine, and some can lower performance on some hardware. Create a
+Windows restore point before applying anything. Use it at your own risk.
+
 ## Status
 
 0.8.21, actively maintained. Windows 10 (build 19041+) and Windows 11, x64.
