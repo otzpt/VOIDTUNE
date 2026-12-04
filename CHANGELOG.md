@@ -7,6 +7,7 @@
 - Group svchost Processes reverted to a 380000 KB threshold instead of removing the value
 - Startup repair now restores the minimum processor state and core parking ranges that the old ZENITH script locked for every power plan (min state 100-100, parking 0-0)
 - Startup repair removes the values left behind by the tweaks removed in 0.8.21, including the NVIDIA values that landed on the AMD iGPU key
+- Running a Restore reset now re-checks the tweaks it undid, so they no longer show as applied until the next launch. Tweaks that can't be read back (powercfg, netsh, PowerShell) still keep their old state
 
 ### Changed
 - De-prioritize Background Processes now only lowers SearchIndexer. Idle priority on sihost, ctfmon and fontdrvhost made the desktop and typing lag under load; startup repair removes those values
