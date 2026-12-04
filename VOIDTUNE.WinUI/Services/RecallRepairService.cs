@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Linq;
 using System.Threading.Tasks;
 using Microsoft.Win32;
@@ -19,13 +20,47 @@ public static class RecallRepairService
     /// <summary>Human-readable descriptions of repairs performed this launch (empty = clean).</summary>
     public static List<string> RepairsDone { get; } = new();
 
-    private const string BoostModeDefKey =
-        @"SYSTEM\CurrentControlSet\Control\Power\PowerSettings\54533251-82be-4824-96c1-47b60b740d00\be337238-0d82-4146-a960-4f3749d470c7";
+    private const string ProcessorSettingsKey =
+        @"SYSTEM\CurrentControlSet\Control\Power\PowerSettings\54533251-82be-4824-96c1-47b60b740d00";
+    private const string BoostModeDefKey = ProcessorSettingsKey + @"\be337238-0d82-4146-a960-4f3749d470c7";
+    private const string MinStateDefKey = ProcessorSettingsKey + @"\893dee8e-2bef-41e0-89c6-b55d0929964c";
+    private const string MinCoresDefKey = ProcessorSettingsKey + @"\0cc5b647-c1df-4637-891a-dec35c318583";
+    private const string BalancedGuid = "381b4222-f694-41f0-9685-ff5bb260df2e";
+    private const string Ifeo = @"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options";
+
+    /// <summary>
+    /// Values written by tweaks removed in 0.8.21, as (key under HKLM/HKCU, value, data VOIDTUNE wrote).
+    /// None of them is read by Windows build 26200, and none exists on a stock install, so an exact
+    /// match is ours and deleting it restores stock.
+    /// </summary>
+    internal static readonly (RegistryHive Hive, string Key, string Name, int Data)[] RemovedTweakValues =
+    {
+        (RegistryHive.LocalMachine, @"SYSTEM\CurrentControlSet\Control\Session Manager\Kernel", "DistributeTimers", 1),     // cpu9
+        (RegistryHive.LocalMachine, @"SYSTEM\CurrentControlSet\Control\PriorityControl", "IRQ8Priority", 1),                // lat3
+        (RegistryHive.LocalMachine, @"SYSTEM\CurrentControlSet\Control\Power", "CpuEnergyPerfPref", 0),                     // ax1
+        (RegistryHive.LocalMachine, @"SYSTEM\CurrentControlSet\Control\GraphicsDrivers", "EnableAsyncPresentation", 1),     // gpu6
+        (RegistryHive.LocalMachine, @"SYSTEM\CurrentControlSet\Control\GraphicsDrivers", "D3D12ForceIndependentFlip", 1),   // gpu7
+        (RegistryHive.LocalMachine, @"SYSTEM\CurrentControlSet\Control\GraphicsDrivers", "EnableAsyncCompute", 1),          // gpu8
+        (RegistryHive.LocalMachine, @"SYSTEM\CurrentControlSet\Control\GraphicsDrivers", "EnableFrameBufferCompression", 0),// gpu9
+        (RegistryHive.LocalMachine, @"SYSTEM\CurrentControlSet\Control\GraphicsDrivers", "DisableShaderCache", 0),          // nx3
+        (RegistryHive.LocalMachine, @"SOFTWARE\Microsoft\Windows\Dwm", "MaxQueuedBuffers", 2),                              // gpu10
+        (RegistryHive.LocalMachine, @"SOFTWARE\Microsoft\Windows\CurrentVersion\Audio", "DisableProtectedAudioDG", 1),      // aud1
+        (RegistryHive.LocalMachine, @"SYSTEM\CurrentControlSet\Services\Audiosrv", "PerfDisableAllLogging", 1),             // aud5
+        (RegistryHive.CurrentUser,  @"Software\Microsoft\Windows\CurrentVersion\Audio", "AllowExclusiveModeOverride", 1),   // aud3
+        (RegistryHive.CurrentUser,  @"Software\NVIDIA Corporation\Global\NvCplApi\Policies", "OverrideAdaptiveThreshold", 1), // nx1
+        (RegistryHive.CurrentUser,  @"Software\NVIDIA Corporation\Global\NvCplApi\Policies", "HDCPEnabled", 0),             // nx4
+        (RegistryHive.LocalMachine, HardwareInfo.DisplayClassKey + @"\0000", "NvCplEnableLinkedAdaptersAutoPowerDown", 0),  // nx5
+        (RegistryHive.LocalMachine, HardwareInfo.DisplayClassKey + @"\0000", "DisablePowerGating", 1),                      // nx6
+    };
 
     public static Task RunAsync() => Task.Run(() =>
     {
         RepairTurboClamp();
         RepairHungAppAutoKill();
+        RepairProcessorRangeClamps();
+        RepairRemovedTweakLeftovers();
+        RepairShellPriorities();
+        RepairPinnedBalancedMinState();
     });
 
     /// <summary>
@@ -83,5 +118,116 @@ public static class RecallRepairService
                             "this was causing Explorer to randomly restart.");
         }
         catch { /* best-effort */ }
+    }
+
+    /// <summary>
+    /// ZENITH.bat, this project's batch-script predecessor, wrote ValueMin=100 onto the
+    /// machine-wide "Minimum processor state" definition and ValueMax=0 onto "Core parking min
+    /// cores". Every plan inherits those ranges, so no plan could clock down at idle and
+    /// powercfg rejected any other value. Stock range for both is 0-100.
+    /// </summary>
+    private static void RepairProcessorRangeClamps()
+    {
+        try
+        {
+            bool repaired = false;
+            using (var k = Registry.LocalMachine.OpenSubKey(MinStateDefKey, writable: true))
+            {
+                if (k?.GetValue("ValueMin") is int min && min == 100) { k.SetValue("ValueMin", 0, RegistryValueKind.DWord); repaired = true; }
+            }
+            using (var k = Registry.LocalMachine.OpenSubKey(MinCoresDefKey, writable: true))
+            {
+                if (k?.GetValue("ValueMax") is int max && max == 0) { k.SetValue("ValueMax", 100, RegistryValueKind.DWord); repaired = true; }
+            }
+            if (repaired)
+                RepairsDone.Add("Restored the allowed range of the minimum processor state and core parking settings, " +
+                                "which an old ZENITH script had locked for every power plan.");
+        }
+        catch { /* best-effort */ }
+    }
+
+    /// <summary>Deletes values of tweaks removed in 0.8.21 when they still hold exactly what VOIDTUNE wrote.</summary>
+    private static void RepairRemovedTweakLeftovers()
+    {
+        int removed = 0;
+        foreach (var (hive, keyPath, name, data) in RemovedTweakValues)
+        {
+            try
+            {
+                using var root = RegistryKey.OpenBaseKey(hive, RegistryView.Default);
+                using var k = root.OpenSubKey(keyPath, writable: true);
+                if (k?.GetValue(name) is int cur && cur == data)
+                {
+                    k.DeleteValue(name, throwOnMissingValue: false);
+                    removed++;
+                }
+            }
+            catch { /* best-effort */ }
+        }
+        if (removed > 0)
+            RepairsDone.Add($"Removed {removed} leftover value(s) from tweaks that were taken out of VOIDTUNE in 0.8.21.");
+    }
+
+    /// <summary>
+    /// Pre-0.8.22 slim59 set Idle CPU and Very Low I/O priority on sihost, ctfmon and fontdrvhost,
+    /// which starved the shell and text input under load. 1/1 is our exact signature.
+    /// </summary>
+    private static void RepairShellPriorities()
+    {
+        int repaired = 0;
+        foreach (string exe in new[] { "sihost.exe", "ctfmon.exe", "fontdrvhost.exe" })
+        {
+            try
+            {
+                string path = $@"{Ifeo}\{exe}\PerfOptions";
+                using (var k = Registry.LocalMachine.OpenSubKey(path, writable: true))
+                {
+                    if (k is null || k.GetValue("CpuPriorityClass") is not int cpu || cpu != 1) continue;
+                    k.DeleteValue("CpuPriorityClass", throwOnMissingValue: false);
+                    if (k.GetValue("IoPriority") is int io && io == 1) k.DeleteValue("IoPriority", throwOnMissingValue: false);
+                    repaired++;
+                    if (k.ValueCount > 0 || k.SubKeyCount > 0) continue;
+                }
+                Registry.LocalMachine.DeleteSubKey(path, throwOnMissingSubKey: false);
+            }
+            catch { /* best-effort */ }
+        }
+        if (repaired > 0)
+            RepairsDone.Add("Restored normal priority for the Windows shell and text input processes (an older " +
+                            "\"De-prioritize Background Processes\" tweak could make the desktop lag under load). Sign out to apply.");
+    }
+
+    /// <summary>
+    /// pow7 (removed 0.8.22) wrote PROCTHROTTLEMIN 100 into the active plan, usually Balanced.
+    /// Balanced never ships with 100, so when pow7 is still recorded and Balanced's AC value is
+    /// 100, it goes back to 5, the value Balanced uses on DC.
+    /// </summary>
+    private static void RepairPinnedBalancedMinState()
+    {
+        try
+        {
+            if (!AppSettingsStore.AppliedTweaks.Contains("pow7")) return;
+            using var k = Registry.LocalMachine.OpenSubKey(
+                $@"SYSTEM\CurrentControlSet\Control\Power\User\PowerSchemes\{BalancedGuid}\54533251-82be-4824-96c1-47b60b740d00\893dee8e-2bef-41e0-89c6-b55d0929964c");
+            if (k?.GetValue("ACSettingIndex") is not int ac || ac != 100) return;
+
+            if (Powercfg($"-setacvalueindex {BalancedGuid} SUB_PROCESSOR PROCTHROTTLEMIN 5") != 0) return;
+            Powercfg("-setactive scheme_current");   // re-applies the active plan's values
+            RepairsDone.Add("Balanced power plan: minimum processor state set back to 5% (the removed " +
+                            "\"CPU 100% Min/Max\" tweak kept the CPU at full clocks even at idle).");
+        }
+        catch { /* best-effort */ }
+    }
+
+    private static int Powercfg(string args)
+    {
+        using var p = Process.Start(new ProcessStartInfo("powercfg", args)
+        {
+            CreateNoWindow = true,
+            UseShellExecute = false,
+        });
+        if (p is null) return -1;
+        if (!p.WaitForExit(10_000)) { try { p.Kill(); } catch { } return -1; }
+        return p.ExitCode;
     }
 }
