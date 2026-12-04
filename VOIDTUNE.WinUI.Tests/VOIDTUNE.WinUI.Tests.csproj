@@ -42,6 +42,7 @@
     <Compile Include="..\VOIDTUNE.WinUI\Services\CpuProfile.cs" Link="Source\CpuProfile.cs" />
     <Compile Include="..\VOIDTUNE.WinUI\Services\HealthScore.cs" Link="Source\HealthScore.cs" />
     <Compile Include="..\VOIDTUNE.WinUI\Services\StartupTarget.cs" Link="Source\StartupTarget.cs" />
+    <Compile Include="..\VOIDTUNE.WinUI\Services\RecallRepairService.cs" Link="Source\RecallRepairService.cs" />
   </ItemGroup>
 
 </Project>

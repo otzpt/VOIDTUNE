@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.8.22 - unreleased
+
+### Fixed
+- AMD GPU driver tweaks (Deep Sleep Off, ULPS Off, No Energy Driver) wrote to display adapter `\0000`, which is the iGPU on many machines with a discrete card. They now target the primary GPU's own key
+- Group svchost Processes reverted to a 380000 KB threshold instead of removing the value
+- Startup repair now restores the minimum processor state and core parking ranges that the old ZENITH script locked for every power plan (min state 100-100, parking 0-0)
+- Startup repair removes the values left behind by the tweaks removed in 0.8.21, including the NVIDIA values that landed on the AMD iGPU key
+- Running a Restore reset now re-checks the tweaks it undid, so they no longer show as applied until the next launch. Tweaks that can't be read back (powercfg, netsh, PowerShell) still keep their old state
+
+### Changed
+- De-prioritize Background Processes now only lowers SearchIndexer. Idle priority on sihost, ctfmon and fontdrvhost made the desktop and typing lag under load; startup repair removes those values
+
+### Removed
+- CPU 100% Min/Max. It wrote minimum processor state 100 into the active plan, usually Balanced, so the CPU stayed at full clocks at idle outside games. The VOIDTUNE Power Plan keeps that setting for game time. Startup repair puts Balanced back to 5% for anyone who applied it
+
 ## 0.8.21 - 2026-11-08
 
 ### Added

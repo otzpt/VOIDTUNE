@@ -57,7 +57,10 @@ public static class TweakCatalog
             arch.Add(new() { Id="nx2", Category="GPU", Tier=TweakTier.Safe, Name="NVIDIA No Telemetry", Description="[NVIDIA] Disable NVIDIA telemetry service and reporting.",
                 ApplyCmd=@"sc config NvTelemetryContainer start= disabled & sc stop NvTelemetryContainer & reg add ""HKLM\SOFTWARE\NVIDIA Corporation\NvControlPanel2\Client"" /v OptInOrOutPreference /t REG_DWORD /d 0 /f & exit /b 0", RevertCmd=@"sc config NvTelemetryContainer start= auto & reg delete ""HKLM\SOFTWARE\NVIDIA Corporation\NvControlPanel2\Client"" /v OptInOrOutPreference /f 2>nul & exit /b 0" });
         }
-        if (gpu == "AMD")
+        // Driver values go to the primary GPU's own class key. A hard-coded \0000 hit the wrong
+        // adapter on iGPU + dGPU machines (on a Ryzen 7600X + RTX 2080 SUPER, \0000 is the Radeon iGPU).
+        string gk = HardwareInfo.GpuClassKey;
+        if (gpu == "AMD" && gk.Length > 0)
         {
             if (!HardwareInfo.IsLaptop)
             {
@@ -65,14 +68,14 @@ public static class TweakCatalog
                 // state removes its thermal recovery window, which backfires on a laptop's shared
                 // CPU/GPU thermal budget.
                 arch.Add(new() { Id="agx1", Category="GPU", Tier=TweakTier.Safe, Name="AMD GPU Deep Sleep Off", Description="[DESKTOP] Disable GPU core deep sleep for lower latency. Desktop-only — on a laptop this removes the GPU's thermal recovery window and causes worse throttling under sustained load.",
-                    ApplyCmd=@"reg add ""HKLM\SYSTEM\CurrentControlSet\Control\Class\{4d36e968-e325-11ce-bfc1-08002be10318}\0000"" /v PP_SclkDeepSleepDisable /t REG_DWORD /d 1 /f", RevertCmd=@"reg add ""HKLM\SYSTEM\CurrentControlSet\Control\Class\{4d36e968-e325-11ce-bfc1-08002be10318}\0000"" /v PP_SclkDeepSleepDisable /t REG_DWORD /d 0 /f" });
+                    ApplyCmd=$@"reg add ""{gk}"" /v PP_SclkDeepSleepDisable /t REG_DWORD /d 1 /f", RevertCmd=$@"reg add ""{gk}"" /v PP_SclkDeepSleepDisable /t REG_DWORD /d 0 /f" });
             }
             arch.Add(new() { Id="agx2", Category="GPU", Tier=TweakTier.Safe, Name="AMD Chill Off", Description="[AMD GPU] Disable Radeon Chill frame limiter.",
                 ApplyCmd=@"reg add ""HKCU\Software\ATI\ACE\Settings\ADL\CWDDEPM"" /v ChillEnabled /t REG_DWORD /d 0 /f", RevertCmd=@"reg add ""HKCU\Software\ATI\ACE\Settings\ADL\CWDDEPM"" /v ChillEnabled /t REG_DWORD /d 1 /f" });
             arch.Add(new() { Id="agx3", Category="GPU", Tier=TweakTier.Extreme, Name="AMD ULPS Off", Description="[AMD GPU] Disable Ultra Low Power State, reduces stutter.",
-                ApplyCmd=@"reg add ""HKLM\SYSTEM\CurrentControlSet\Control\Class\{4d36e968-e325-11ce-bfc1-08002be10318}\0000"" /v EnableUlps /t REG_DWORD /d 0 /f", RevertCmd=@"reg add ""HKLM\SYSTEM\CurrentControlSet\Control\Class\{4d36e968-e325-11ce-bfc1-08002be10318}\0000"" /v EnableUlps /t REG_DWORD /d 1 /f" });
+                ApplyCmd=$@"reg add ""{gk}"" /v EnableUlps /t REG_DWORD /d 0 /f", RevertCmd=$@"reg add ""{gk}"" /v EnableUlps /t REG_DWORD /d 1 /f" });
             arch.Add(new() { Id="agx4", Category="GPU", Tier=TweakTier.Extreme, Name="AMD No Energy Driver", Description="[AMD GPU] Disable energy driver power management.",
-                ApplyCmd=@"reg add ""HKLM\SYSTEM\CurrentControlSet\Control\Class\{4d36e968-e325-11ce-bfc1-08002be10318}\0000"" /v DisableDrmdmaPowerGating /t REG_DWORD /d 1 /f", RevertCmd=@"reg add ""HKLM\SYSTEM\CurrentControlSet\Control\Class\{4d36e968-e325-11ce-bfc1-08002be10318}\0000"" /v DisableDrmdmaPowerGating /t REG_DWORD /d 0 /f" });
+                ApplyCmd=$@"reg add ""{gk}"" /v DisableDrmdmaPowerGating /t REG_DWORD /d 1 /f", RevertCmd=$@"reg add ""{gk}"" /v DisableDrmdmaPowerGating /t REG_DWORD /d 0 /f" });
         }
         // Dual-CCD X3D parts need Balanced-plan core parking; Raptor Lake desktop chips are exposed
         // to Vmin shift under pinned clocks. Both take the Balanced-based plan, like laptops do.
@@ -86,9 +89,9 @@ public static class TweakCatalog
             // ~100 FPS (thermal headroom > pinned clocks on cooling-limited hardware), so the
             // laptop plan starts from a BALANCED duplicate and adds only the settings that
             // reduce latency without generating sustained heat: core parking off (wake latency;
-            // thermally neutral — best-effort: many systems declare CPMINCORES range 0-0 because
-            // parking is already OS-managed there, and the write failing is benign, verified on
-            // real hardware), USB selective suspend off, PCIe ASPM off. All writes are
+            // thermally neutral — best-effort: the write fails where the CPMINCORES definition has
+            // been clamped to 0-0, which stock Windows does not do; ZENITH.bat did, and
+            // RecallRepairService now restores the 0-100 range), USB selective suspend off, PCIe ASPM off. All writes are
             // AC-only (setacvalueindex) so battery behavior is untouched. Thermal governors
             // (min processor state, boost mode, EPP) are deliberately LEFT AT BALANCED DEFAULTS.
             // The plan is detected by the name we set ourselves, so it's locale-independent and
@@ -99,14 +102,11 @@ public static class TweakCatalog
         }
         else
         {
-            // Desktop-only: forcing PROCTHROTTLEMIN to 100 means the CPU never idles down, which
-            // is fine with real case/cooler airflow but actively harmful on a laptop — it removes
-            // the chip's thermal recovery window, so it soaks hotter and throttles *harder* under
-            // sustained load than it would otherwise. Confirmed as a real regression (350->140 FPS
-            // in Minecraft on an Intel 8th-gen + GTX 1050 laptop) before this gate was added.
-            arch.Add(new() { Id="pow7", Category="Power", Tier=TweakTier.Safe, Name="CPU 100% Min/Max", Description="[DESKTOP] Lock CPU at 100% min/max so it never throttles under load. Desktop-only — on a laptop this removes thermal recovery time and causes worse throttling, not less.",
-                ApplyCmd="powercfg -setacvalueindex scheme_current sub_processor PROCTHROTTLEMIN 100 && powercfg -setacvalueindex scheme_current sub_processor PROCTHROTTLEMAX 100 && powercfg -setactive scheme_current",
-                RevertCmd="powercfg -setacvalueindex scheme_current sub_processor PROCTHROTTLEMIN 5 && powercfg -setacvalueindex scheme_current sub_processor PROCTHROTTLEMAX 100 && powercfg -setactive scheme_current" });
+            // pow7 "CPU 100% Min/Max" was REMOVED in 0.8.22. It wrote PROCTHROTTLEMIN 100 into
+            // whatever plan was active, usually Balanced, so the CPU never clocked down at idle
+            // even outside games (measured: ~108% of base clock on a 7600X while 60-75% idle).
+            // pow10 already sets min state 100 on its own plan, which the game-time switch only
+            // activates while a game runs. RecallRepairService resets Balanced for pow7 users.
             arch.Add(new() { Id="cpu4", Category="CPU", Tier=TweakTier.Safe, Name="Perf Boost Mode", Description="[DESKTOP] Aggressive processor turbo boost. Desktop-only — \"Aggressive\" mode ramps to turbo clocks faster/more readily under any load, which brings a laptop to its thermal limit sooner under sustained gaming than the default \"Enabled\" boost mode.",
                 ApplyCmd="powercfg -setacvalueindex scheme_current sub_processor PERFBOOSTMODE 2 && powercfg -setactive scheme_current", RevertCmd="powercfg -setacvalueindex scheme_current sub_processor PERFBOOSTMODE 1 && powercfg -setactive scheme_current" });
 
@@ -115,9 +115,9 @@ public static class TweakCatalog
             // strongest evidence from Microsoft's own power-tuning docs + community plans
             // (Bitsum, Calypto, WinUtil): boost mode Aggressive, EPP 0 (the lever modern
             // Speed-Shift/HWP silicon actually respects — no alias, hence the raw GUID),
-            // parking off explicitly (best-effort: some systems lock CPMINCORES to range 0-0
-            // because parking is already OS-managed; that write failing is benign, verified on
-            // real hardware), USB selective suspend + PCIe ASPM off. IDLEDISABLE is
+            // parking off explicitly (best-effort: the write fails where the CPMINCORES definition
+            // was clamped to 0-0, which ZENITH.bat did and stock Windows does not; RecallRepairService
+            // restores the range), USB selective suspend + PCIe ASPM off. IDLEDISABLE is
             // deliberately NOT here: community consensus is it adds ~30W idle heat, degrades
             // frame pacing, and its only defensible use is benchmark runs on serious cooling.
             // Locale-safe: detected/deduped by the name we set ourselves (the pow3 lesson).
@@ -418,7 +418,7 @@ public static class TweakCatalog
         // ── 0.8.10 high-value additions (FPS / fewer processes / snappier) ───────
         new() { Id="slim50", Category="Processes", Tier=TweakTier.Safe, NeedsReboot=true, Name="Group svchost Processes", Description="Merge the many split svchost.exe hosts into a few grouped ones — a big cut to the process count on systems with plenty of RAM. Sets the split threshold to your installed memory. (Needs 8 GB+; takes effect after reboot.)",
             ApplyCmd=@"PS:try { $kb=[int]((Get-CimInstance Win32_ComputerSystem).TotalPhysicalMemory/1KB); reg add 'HKLM\SYSTEM\CurrentControlSet\Control' /v SvcHostSplitThresholdInKB /t REG_DWORD /d $kb /f | Out-Null } catch {}; exit 0",
-            RevertCmd=@"PS:reg add 'HKLM\SYSTEM\CurrentControlSet\Control' /v SvcHostSplitThresholdInKB /t REG_DWORD /d 380000 /f | Out-Null; exit 0" },
+            RevertCmd=@"reg delete ""HKLM\SYSTEM\CurrentControlSet\Control"" /v SvcHostSplitThresholdInKB /f & exit /b 0" },
         new() { Id="upd10", Category="Debloat", Tier=TweakTier.Safe, Name="Block Driver Updates in WU", Description="Stop Windows Update from silently replacing your GPU/chipset drivers with its own (often older) versions. You still get security updates; just not driver overwrites.",
             ApplyCmd=@"reg add ""HKLM\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate"" /v ExcludeWUDriversInQualityUpdate /t REG_DWORD /d 1 /f & reg add ""HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\DriverSearching"" /v SearchOrderConfig /t REG_DWORD /d 0 /f & exit /b 0",
             RevertCmd=@"reg delete ""HKLM\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate"" /v ExcludeWUDriversInQualityUpdate /f & reg add ""HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\DriverSearching"" /v SearchOrderConfig /t REG_DWORD /d 1 /f & exit /b 0" },
@@ -457,9 +457,12 @@ public static class TweakCatalog
 
         // ── New in 0.8.18 — sourced from AtlasOS/ReviOS/Microsoft docs, cross-checked for
         //    real mechanism + no known regressions before inclusion (see CHANGELOG).
-        new() { Id="slim59", Category="Processes", Tier=TweakTier.Safe, Name="De-prioritize Background Processes (IFEO)", Description="Lower the CPU/I-O scheduling priority of SearchIndexer, ctfmon, fontdrvhost and sihost via Image File Execution Options — the same documented mechanism Windows itself uses for foreground-app boosting, just aimed the other way. These keep running (nothing is disabled) but yield CPU/disk to your game the moment it needs it.",
-            ApplyCmd=@"reg add ""HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\SearchIndexer.exe\PerfOptions"" /v CpuPriorityClass /t REG_DWORD /d 5 /f & reg add ""HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\ctfmon.exe\PerfOptions"" /v CpuPriorityClass /t REG_DWORD /d 1 /f & reg add ""HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\ctfmon.exe\PerfOptions"" /v IoPriority /t REG_DWORD /d 1 /f & reg add ""HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\fontdrvhost.exe\PerfOptions"" /v CpuPriorityClass /t REG_DWORD /d 1 /f & reg add ""HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\fontdrvhost.exe\PerfOptions"" /v IoPriority /t REG_DWORD /d 1 /f & reg add ""HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\sihost.exe\PerfOptions"" /v CpuPriorityClass /t REG_DWORD /d 1 /f & reg add ""HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\sihost.exe\PerfOptions"" /v IoPriority /t REG_DWORD /d 1 /f & exit /b 0",
-            RevertCmd=@"reg delete ""HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\SearchIndexer.exe\PerfOptions"" /v CpuPriorityClass /f & reg delete ""HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\ctfmon.exe\PerfOptions"" /v CpuPriorityClass /f & reg delete ""HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\ctfmon.exe\PerfOptions"" /v IoPriority /f & reg delete ""HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\fontdrvhost.exe\PerfOptions"" /v CpuPriorityClass /f & reg delete ""HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\fontdrvhost.exe\PerfOptions"" /v IoPriority /f & reg delete ""HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\sihost.exe\PerfOptions"" /v CpuPriorityClass /f & reg delete ""HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\sihost.exe\PerfOptions"" /v IoPriority /f & exit /b 0" },
+        // slim59 used to also set Idle CPU and Very Low I/O priority on sihost, ctfmon and fontdrvhost.
+        // Those run the shell, text input and font rendering, so under full CPU load they starved and
+        // the desktop and typing lagged. Removed in 0.8.22; RecallRepairService deletes the old values.
+        new() { Id="slim59", Category="Processes", Tier=TweakTier.Safe, Name="De-prioritize Search Indexer (IFEO)", Description="Run SearchIndexer at Below Normal CPU priority via Image File Execution Options, so indexing yields CPU to your game. Indexing still runs; nothing is disabled.",
+            ApplyCmd=@"reg add ""HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\SearchIndexer.exe\PerfOptions"" /v CpuPriorityClass /t REG_DWORD /d 5 /f",
+            RevertCmd=@"reg delete ""HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\SearchIndexer.exe\PerfOptions"" /v CpuPriorityClass /f & exit /b 0" },
         new() { Id="slim60", Category="Processes", Tier=TweakTier.Safe, Name="Disable Automatic Maintenance Wake", Description="Stop Automatic Maintenance from waking your PC from sleep to run its nightly task swarm (defrag, telemetry, .NET NGEN, disk diagnostics) — a common cause of \"why is my PC busy when I just sat down\". Maintenance still runs when the PC is already awake; this only removes the wake-up.",
             ApplyCmd=@"reg add ""HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Schedule\Maintenance"" /v WakeUp /t REG_DWORD /d 0 /f", RevertCmd=@"reg add ""HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Schedule\Maintenance"" /v WakeUp /t REG_DWORD /d 1 /f" },
         new() { Id="slim61", Category="Processes", Tier=TweakTier.Safe, Name="Disable Fault Tolerant Heap", Description="Turns off the Fault Tolerant Heap subsystem, which silently applies per-app memory-allocation shims to anything that has crashed before — a documented, measurable slowdown for apps with lots of small allocations (Microsoft's own docs note the perf cost; multiple game/render-software vendors tell users to disable it for exactly this reason).",

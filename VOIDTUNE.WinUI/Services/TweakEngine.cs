@@ -189,6 +189,12 @@ public sealed class TweakEngine
                 logEntries.Add((t, false, o.Output));
             }
         }
+        // A reset undoes other tweaks, so re-read their live state instead of leaving them marked.
+        // SIMPLIFICATION: tweaks the verifier can't read (powercfg, netsh, PowerShell) keep their
+        // flag. Fixing those needs a per-reset list of the tweak IDs it undoes.
+        if (list.Any(t => t.IsResetAction && outcome.TryGetValue(t, out var r) && r.Ok))
+            Reconcile(t => t.Applied);
+
         LastApplyFailures = failures;
         LastApplyLogPath = fail > 0 ? ApplyLogService.WriteLog("apply", logEntries) : "";
         SaveState();
@@ -286,14 +292,18 @@ public sealed class TweakEngine
         try
         {
             var saved = AppSettingsStore.AppliedTweaks.ToHashSet();
-            foreach (var t in Tweaks)
-            {
-                bool? verified = TweakVerifier.IsApplied(t);   // reads the live registry
-                t.Applied = !t.IsResetAction && (verified ?? saved.Contains(t.Id));
-            }
+            Reconcile(t => saved.Contains(t.Id));
             SaveState();   // persist the reconciled truth
         }
         catch { /* ignore */ }
+    }
+
+    /// <summary>Sets every tweak's Applied flag from live state; <paramref name="fallback"/>
+    /// decides the ones the verifier can't read.</summary>
+    private void Reconcile(Func<Tweak, bool> fallback)
+    {
+        foreach (var t in Tweaks)
+            t.Applied = !t.IsResetAction && (TweakVerifier.IsApplied(t) ?? fallback(t));
     }
 
     /// <summary>Persists applied-tweak state to settings.json so toggles survive a restart.</summary>
