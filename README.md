@@ -63,10 +63,6 @@ Launch VOIDTUNE; it elevates automatically. On the Tweaks page, browse by catego
 - [docs/troubleshooting.md](docs/troubleshooting.md)
 - [CHANGELOG.md](CHANGELOG.md)
 
-## Related
-
-[Voidtune-one-click](https://github.com/otzpt/Voidtune-one-click) — a ~170 KB dependency-free C binary that applies a fixed optimization set with no UI. Separate project, no shared code.
-
 ## License
 
 GPL-3.0. See [LICENSE](LICENSE).
