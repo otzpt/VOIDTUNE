@@ -7,6 +7,9 @@
 - Startup repair now restores the minimum processor state and core parking ranges that the old ZENITH script locked for every power plan (min state 100-100, parking 0-0)
 - Startup repair removes the values left behind by the tweaks removed in 0.8.21, including the NVIDIA values that landed on the AMD iGPU key
 - Running a Restore reset now re-checks the tweaks it undid, so they no longer show as applied until the next launch. Tweaks that can't be read back (powercfg, netsh, PowerShell) still keep their old state
+- Two dialogs could try to open at once, and the second one failed. That could skip the list of failed tweaks or the restart question after applying, or leave an Extreme switch on without applying it. Dialogs now wait for each other
+- Closing the Extreme confirmation could flip the switch of a different tweak if the list had changed behind it
+- The DevTools process monitor could stop updating if its Live switch fired while the page was still loading
 
 ### Security
 - Tweak scripts ran elevated from the user's temp folder, where another program could replace them first. They now run from a new folder that only administrators can access

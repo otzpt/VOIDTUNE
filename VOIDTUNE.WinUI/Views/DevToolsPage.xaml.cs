@@ -76,6 +76,9 @@ public sealed partial class DevToolsPage : Page
 
     private void ProcAuto_Toggled(object sender, RoutedEventArgs e)
     {
+        // IsOn="True" in the markup can raise this while the page is still loading, before the
+        // controls below the switch exist. OnNavigatedTo starts the monitor in that case.
+        if (ProcMonList is null) return;
         if (ProcAutoToggle.IsOn) { _procTimer.Start(); _ = SampleProcesses(); }
         else _procTimer.Stop();
     }
@@ -394,7 +397,7 @@ public sealed partial class DevToolsPage : Page
             DefaultButton = ContentDialogButton.Primary,
             XamlRoot = this.XamlRoot,
         };
-        if (await dlg.ShowAsync() != ContentDialogResult.Primary) return;
+        if (await dlg.ShowQueuedAsync() != ContentDialogResult.Primary) return;
 
         try
         {
@@ -480,7 +483,7 @@ public sealed partial class DevToolsPage : Page
             DefaultButton = ContentDialogButton.Close,
             XamlRoot = this.XamlRoot,
         };
-        return await dlg.ShowAsync() == ContentDialogResult.Primary;
+        return await dlg.ShowQueuedAsync() == ContentDialogResult.Primary;
     }
 
     private void Submit_Click(object sender, RoutedEventArgs e)

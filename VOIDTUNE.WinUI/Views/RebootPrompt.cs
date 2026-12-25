@@ -44,7 +44,7 @@ public static class RebootPrompt
             XamlRoot = root,
         };
 
-        if (await dlg.ShowAsync() != ContentDialogResult.Primary) return false;
+        if (await dlg.ShowQueuedAsync() != ContentDialogResult.Primary) return false;
         return Reboot();
     }
 
