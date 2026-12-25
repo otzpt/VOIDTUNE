@@ -72,6 +72,19 @@ if [ "$(id -u)" != 0 ]; then
     grep -q 'cannot write' "$T/out" || fail "wrong message: $(cat "$T/out")"
 fi
 
+# Undo runs as root: its saved values must not be writable by others, whatever the caller's umask,
+# and it must refuse to write anywhere else.
+two_cores
+(umask 0; "$BIN" set governor=performance >/dev/null)
+[ "$(stat -c %a "$T/run/voidtune/original")" = 644 ] || fail "saved values are writable by others"
+[ "$(stat -c %a "$T/run/voidtune")" = 755 ] || fail "state folder is writable by others"
+put /etc/victim safe
+echo "/etc/victim=owned" >>"$T/run/voidtune/original"
+echo "$CPU/policy0/../../../../../../etc/victim=owned" >>"$T/run/voidtune/original"
+no undo
+is /etc/victim safe
+is $CPU/policy0/scaling_governor powersave
+
 # Intel's file is inverted: no_turbo=1 means boost off.
 two_cores
 put /sys/devices/system/cpu/intel_pstate/no_turbo 0

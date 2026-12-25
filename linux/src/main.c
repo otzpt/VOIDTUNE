@@ -5,6 +5,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
 #include <unistd.h>
 
 #ifndef VERSION
@@ -108,6 +109,9 @@ static int undo(void)
 
 int main(int argc, char **argv)
 {
+    /* pkexec keeps the caller's umask. With 0, the saved values that undo writes back as root
+     * would be created writable by everyone. */
+    umask(022);
     const char *cmd = argc > 1 ? argv[1] : "status";
     if (strcmp(cmd, "status") == 0)
         return show_status();

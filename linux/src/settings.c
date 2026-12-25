@@ -3,6 +3,7 @@
 
 #include <errno.h>
 #include <fcntl.h>
+#include <fnmatch.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -254,6 +255,15 @@ bool setting_change(const Setting *s, const char *value, char *err, size_t err_s
     return ok;
 }
 
+/* Undo runs as root, so it only writes to files this program could have changed. */
+static bool is_setting_file(const char *path)
+{
+    for (int i = 0; i < TABLE_SIZE; i++)
+        if (fnmatch(table[i].files, path, FNM_PATHNAME) == 0)
+            return true;
+    return false;
+}
+
 bool settings_undo(char *err, size_t err_size)
 {
     int lock = lock_state(err, err_size);
@@ -277,6 +287,11 @@ bool settings_undo(char *err, size_t err_size)
         if (!value)
             continue;
         *value++ = '\0';
+        if (!is_setting_file(line)) {
+            snprintf(err, err_size, "%s names a file that is not a setting: %.200s", path, line);
+            ok = false;
+            continue;
+        }
         char now[VALUE_SIZE];
         if (sys_read(line, now, sizeof now) && strcmp(now, value) == 0)
             continue;
