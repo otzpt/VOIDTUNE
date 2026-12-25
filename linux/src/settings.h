@@ -14,6 +14,7 @@ typedef struct {
     const char *id;
     const char *name;
     const char *help;
+    const char *section;
 } SettingInfo;
 
 /* The nth setting this machine supports, or NULL past the end. */

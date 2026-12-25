@@ -5,6 +5,8 @@ Shows temperatures, fan speeds, clocks, power and memory use, and changes a few 
 - `voidtune`: the command
 - `voidtune-gtk`: the same in a GTK 4 window
 
+No telemetry, no background service and no network access. The window reads the hardware every 2 seconds while the Overview page is showing, and stops when you minimise it or switch to Tuning. It is drawn on the CPU, which takes about 100 MB less memory than GTK's default; start it with `GSK_RENDERER=ngl` to use the GPU.
+
 ## Install
 
 ```sh

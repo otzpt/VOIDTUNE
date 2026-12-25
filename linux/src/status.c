@@ -22,16 +22,27 @@ static void add(Status *st, const char *group, const char *label, const char *fm
     va_start(ap, fmt);
     vsnprintf(r->value, sizeof r->value, fmt, ap);
     va_end(ap);
+
+    /* Read back from the text, which printf and sscanf format the same way in every language. */
+    double part, whole;
+    char percent;
+    r->level = -1;
+    if (sscanf(r->value, "%lf of %lf", &part, &whole) == 2 && whole > 0)
+        r->level = part / whole;
+    else if (sscanf(r->value, "%lf %c", &part, &percent) == 2 && percent == '%')
+        r->level = part / 100;
 }
 
-__attribute__((format(printf, 2, 3)))
-static void note(Status *st, const char *fmt, ...)
+__attribute__((format(printf, 3, 4)))
+static void note(Status *st, bool urgent, const char *fmt, ...)
 {
     if (st->note_count == MAX_NOTES)
         return;
     va_list ap;
     va_start(ap, fmt);
-    vsnprintf(st->notes[st->note_count++], NOTE_SIZE, fmt, ap);
+    Note *n = &st->notes[st->note_count++];
+    vsnprintf(n->text, sizeof n->text, fmt, ap);
+    n->urgent = urgent;
     va_end(ap);
 }
 
@@ -111,8 +122,10 @@ static void read_cpu(Status *st)
             max = khz;
     }
     globfree(&g);
-    if (n)
-        add(st, "CPU", "Clock", "%.2f GHz average, %.2f GHz fastest core", (double)sum / n / 1e6, (double)max / 1e6);
+    if (n) {
+        add(st, "CPU", "Average clock", "%.2f GHz", (double)sum / n / 1e6);
+        add(st, "CPU", "Fastest core", "%.2f GHz", (double)max / 1e6);
+    }
 }
 
 static void read_memory(Status *st)
@@ -129,7 +142,7 @@ static void read_memory(Status *st)
     int avg60; /* whole percent: %f would expect a decimal comma in some languages */
     if (sys_read("/proc/pressure/memory", line, sizeof line) && sscanf(line, "some avg10=%*d.%*d avg60=%d", &avg60) == 1
         && avg60 >= 10)
-        note(st, "Programs spent %d %% of the last minute waiting for memory. Close something large.", avg60);
+        note(st, true, "Programs spent %d %% of the last minute waiting for memory. Close something large.", avg60);
 }
 
 typedef struct {
@@ -143,7 +156,7 @@ static const Chip *find_chip(const char *name)
     static const Chip known[] = {
         { "k10temp", "CPU", NULL },         { "zenpower", "CPU", NULL },     { "coretemp", "CPU", NULL },
         { "amdgpu", "AMD GPU", NULL },      { "acpitz", "Mainboard", NULL }, { "nvme", "Drives", "SSD" },
-        { "drivetemp", "Drives", "Drive" }, { "spd5118", "RAM", "Module" },  { "jc42", "RAM", "Module" },
+        { "drivetemp", "Drives", "Drive" }, { "spd5118", "Memory", "Module" }, { "jc42", "Memory", "Module" },
         { "r8169", "Network", "Ethernet" }, { "ath", "Network", "Wi-Fi" },   { "iwlwifi", "Network", "Wi-Fi" },
         { "mt7", "Network", "Wi-Fi" },      { "prom21_xhci", "Chipset", "Chip" },
     };
@@ -197,7 +210,7 @@ static int read_sensors(Status *st, const char *dir, const char *group, const ch
             snprintf(name, sizeof name, "%.*s_crit", stem, file);
             sys_sibling(path, name, other, sizeof other);
             if (sys_read_long(other, &crit) && crit > 0 && v >= crit - 5000)
-                note(st, "%s is at %.0f °C, close to its %.0f °C limit. Check its cooling.", row ? row : group,
+                note(st, true, "%s is at %.0f °C, close to its %.0f °C limit. Check its cooling.", row ? row : group,
                      (double)v / 1000, (double)crit / 1000);
         } else if (strcmp(kind, "fan") == 0) {
             snprintf(name, sizeof name, "Fan %.*s", stem - 3, file + 3);
@@ -270,7 +283,7 @@ static void read_hwmon(Status *st)
     }
     globfree(&g);
     if (!fans)
-        note(st, "No case or CPU fan sensors found. Desktops often need a mainboard sensor driver for them, "
+        note(st, false, "No case or CPU fan sensors found. Desktops often need a mainboard sensor driver for them, "
                  "which sensors-detect from lm_sensors can find.");
 }
 
@@ -291,8 +304,7 @@ static void read_battery(Status *st)
     globfree(&g);
 }
 
-/* These services set the same CPU settings and can overwrite a change made here. */
-static void check_power_services(Status *st)
+void status_note_services(Status *st)
 {
     /* /proc/PID/comm is cut to 15 characters. */
     static const char *const comms[][2] = {
@@ -306,17 +318,29 @@ static void check_power_services(Status *st)
             char comm[32];
             if (!sys_read(sys_strip(g.gl_pathv[i]), comm, sizeof comm) || strcmp(comm, comms[k][0]) != 0)
                 continue;
-            note(st, "%s is running and can overwrite CPU settings made here.", comms[k][1]);
+            note(st, false, "%s is running and can overwrite CPU settings made here.", comms[k][1]);
             break;
         }
     }
     globfree(&g);
 }
 
+/* The parts people look at first come first, the rest by name. */
+static int rank(const char *group)
+{
+    if (strncmp(group, "CPU", 3) == 0)
+        return 0;
+    if (strncmp(group, "NVIDIA", 6) == 0 || strncmp(group, "AMD GPU", 7) == 0)
+        return 1;
+    return strcmp(group, "Memory") == 0 ? 2 : 3;
+}
+
 static int by_group(const void *a, const void *b)
 {
     const Reading *x = *(const Reading *const *)a, *y = *(const Reading *const *)b;
-    int c = strcmp(x->group, y->group);
+    int c = rank(x->group) - rank(y->group);
+    if (!c)
+        c = strcmp(x->group, y->group);
     return c ? c : (x > y) - (x < y); /* keep the reading order inside a group */
 }
 
@@ -346,6 +370,5 @@ void status_read(Status *st)
     read_hwmon(st);
     nvidia_read(st, add);
     read_battery(st);
-    check_power_services(st);
     sort_readings(st);
 }

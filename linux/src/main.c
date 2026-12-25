@@ -27,6 +27,7 @@ static int show_status(void)
 {
     static Status st;
     status_read(&st);
+    status_note_services(&st);
     for (int i = 0; i < st.count; i++) {
         const Reading *r = &st.readings[i];
         if (i == 0 || strcmp(r->group, st.readings[i - 1].group) != 0)
@@ -36,7 +37,7 @@ static int show_status(void)
     if (st.note_count)
         printf("\nNotes\n");
     for (int i = 0; i < st.note_count; i++)
-        printf("  %s\n", st.notes[i]);
+        printf("  %s\n", st.notes[i].text);
     return 0;
 }
 

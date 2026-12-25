@@ -13,6 +13,7 @@ REPO=https://github.com/otzpt/VOIDTUNE
 ASSET=voidtune-linux-x86_64.tar.gz
 BIN=/usr/local/bin
 APPS=/usr/local/share/applications
+ICONS=/usr/local/share/icons/hicolor/scalable/apps
 POLICY=/usr/share/polkit-1/actions   # the standard folder; older polkit reads no other
 ID=io.github.otzpt.voidtune
 
@@ -77,9 +78,10 @@ fetch() {
 
 install_files() {
     [ -x "$1/build/voidtune" ] && [ -x "$1/build/voidtune-gtk" ] || die "no built programs in $1"
-    as_root mkdir -p "$BIN" "$APPS" "$POLICY"
+    as_root mkdir -p "$BIN" "$APPS" "$ICONS" "$POLICY"
     as_root install -o root -g root -m 755 "$1/build/voidtune" "$1/build/voidtune-gtk" "$BIN"
     as_root install -o root -g root -m 644 "$1/data/$ID.desktop" "$APPS"
+    as_root install -o root -g root -m 644 "$1/data/$ID.svg" "$ICONS"
     as_root install -o root -g root -m 644 "$1/data/$ID.policy" "$POLICY"
     say "Installed $("$BIN/voidtune" --version). Run voidtune, or open VOIDTUNE from the menu."
 }
@@ -120,7 +122,7 @@ uninstall() {
     if [ -x "$BIN/voidtune" ] && [ -e /run/voidtune/original ]; then
         as_root "$BIN/voidtune" undo || die "could not undo your changes, nothing was removed"
     fi
-    as_root rm -f "$BIN/voidtune" "$BIN/voidtune-gtk" "$APPS/$ID.desktop" "$POLICY/$ID.policy"
+    as_root rm -f "$BIN/voidtune" "$BIN/voidtune-gtk" "$APPS/$ID.desktop" "$ICONS/$ID.svg" "$POLICY/$ID.policy"
     say "Removed VOIDTUNE. Packages it installed were left in place."
 }
 

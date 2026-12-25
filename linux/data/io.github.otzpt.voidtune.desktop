@@ -3,5 +3,5 @@ Type=Application
 Name=VOIDTUNE
 Comment=Hardware readings and CPU settings
 Exec=voidtune-gtk
-Icon=utilities-system-monitor
+Icon=io.github.otzpt.voidtune
 Categories=System;Monitor;

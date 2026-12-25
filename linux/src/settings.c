@@ -31,27 +31,27 @@ struct Setting {
 /* Undo restores in this order. The governor has to come before the energy preference, which
  * the kernel refuses to change under the performance governor. */
 static const Setting table[] = {
-    { { "profile", "Power profile", "Firmware power and fan behaviour, set by the manufacturer" },
+    { { "profile", "Power profile", "Power and fan behaviour set by the computer's manufacturer.", "CPU" },
       "/sys/firmware/acpi/platform_profile", "platform_profile_choices", { { 0 } } },
-    { { "governor", "CPU governor", "How the kernel picks the CPU clock" },
+    { { "governor", "CPU governor", "Performance keeps the clock high even when the computer is idle.", "CPU" },
       "/sys/devices/system/cpu/cpufreq/policy*/scaling_governor", "scaling_available_governors", { { 0 } } },
-    { { "energy", "CPU energy preference", "Hint to the CPU: favour speed or saving power" },
+    { { "energy", "CPU energy preference", "Tells the CPU whether to favour speed or saving power.", "CPU" },
       "/sys/devices/system/cpu/cpufreq/policy*/energy_performance_preference",
       "energy_performance_available_preferences", { { 0 } } },
-    { { "boost", "CPU boost", "Off keeps the CPU at base clock: slower, cooler, less power" },
+    { { "boost", "CPU boost", "Off keeps the CPU at base clock: slower, cooler, less power.", "CPU" },
       "/sys/devices/system/cpu/cpufreq/boost", NULL, { { "on", "1" }, { "off", "0" } } },
-    { { "boost", "CPU boost", "Off keeps the CPU at base clock: slower, cooler, less power" },
+    { { "boost", "CPU boost", "Off keeps the CPU at base clock: slower, cooler, less power.", "CPU" },
       "/sys/devices/system/cpu/intel_pstate/no_turbo", NULL, { { "on", "0" }, { "off", "1" } } },
     { { "splitlock", "Split lock slowdown",
-        "Off lets programs that use split locks, including some games, run at full speed. Such a program "
-        "can then slow down the whole computer" },
+        "Off lets the few games and programs that use split locks run at full speed, but they can then "
+        "slow down everything else.", "Games and programs" },
       "/proc/sys/kernel/split_lock_mitigate", NULL, { { "on", "1" }, { "off", "0" } } },
     { { "hugepages", "Huge pages",
-        "always can speed up programs that use a lot of memory, but uses more of it. madvise leaves it to "
-        "each program. Affects programs started afterwards" },
+        "Always can speed up programs that use a lot of memory, but uses more of it. Affects programs "
+        "started afterwards.", "Games and programs" },
       "/sys/kernel/mm/transparent_hugepage/enabled", "enabled", { { 0 } } },
     { { "pcie", "PCIe power saving",
-        "performance keeps links to the GPU and SSDs awake: less delay, more power. default follows the BIOS" },
+        "Performance keeps the links to the GPU and SSDs awake: less delay, more power.", "Devices" },
       "/sys/module/pcie_aspm/parameters/policy", "policy", { { 0 } } },
 };
 enum { TABLE_SIZE = sizeof table / sizeof table[0] };
