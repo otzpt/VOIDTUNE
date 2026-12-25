@@ -369,6 +369,7 @@ static void build_settings(void)
             section = info.section;
             gtk_box_append(GTK_BOX(app.settings), label(section, "section"));
             card = column(0, "card");
+            gtk_widget_add_css_class(card, "settings-list");
             gtk_widget_set_margin_bottom(card, 20);
             gtk_box_append(GTK_BOX(app.settings), card);
         }
@@ -541,7 +542,7 @@ static GtkWidget *make_overview(void)
     GtkWidget *page = column(16, NULL);
     app.urgent = label("", "warning-note");
     app.gauges = make_flow(3);
-    app.cards = make_flow(3);
+    app.cards = make_flow(5);
     app.info = label("", "soft");
     gtk_box_append(GTK_BOX(page), app.urgent);
     gtk_box_append(GTK_BOX(page), app.gauges);
@@ -564,7 +565,7 @@ static GtkWidget *make_tuning(void)
     app.undo = gtk_button_new_with_label("Undo all");
     app.apply = gtk_button_new_with_label("Apply");
     gtk_widget_set_hexpand(app.message, TRUE);
-    gtk_widget_add_css_class(app.apply, "primary");
+    gtk_widget_add_css_class(app.apply, "suggested-action");
     gtk_widget_add_css_class(bar, "bar");
     g_signal_connect(app.apply, "clicked", G_CALLBACK(on_apply), NULL);
     g_signal_connect(app.undo, "clicked", G_CALLBACK(on_undo), NULL);
