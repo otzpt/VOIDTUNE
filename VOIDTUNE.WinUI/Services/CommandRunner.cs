@@ -30,7 +30,7 @@ public static class CommandRunner
     }
 
     /// <summary>
-    /// Runs a script by writing it to a readable temp file and executing it with -File.
+    /// Runs a script by writing it to a readable file in an administrator-only folder and executing it with -File.
     ///
     /// We deliberately do NOT use `powershell -EncodedCommand &lt;base64&gt;`: an app spawning
     /// base64-encoded PowerShell is one of the strongest antivirus heuristics (MITRE T1027 /
@@ -41,9 +41,12 @@ public static class CommandRunner
     public static async Task<CommandResult> RunScriptAsync(string body, bool powershell)
     {
         string ext = powershell ? ".ps1" : ".bat";
-        string file = Path.Combine(Path.GetTempPath(), $"voidtune_{Guid.NewGuid():N}{ext}");
+        string? dir = null;
         try
         {
+            // Not %TEMP%: this runs elevated, and the normal user controls that path and its contents.
+            dir = AdminDirectory.Create("VOIDTUNE-script");
+            string file = Path.Combine(dir, "script" + ext);
             if (powershell)
                 // Silence module-autoload progress (it lands on stderr as CLIXML and would
                 // corrupt any output we parse as JSON, e.g. the Drivers page).
@@ -52,20 +55,12 @@ public static class CommandRunner
             // UTF-8 with BOM so PowerShell/cmd decode non-ASCII in the script correctly.
             await File.WriteAllTextAsync(file, body, new System.Text.UTF8Encoding(true));
 
-            // This process is elevated but %TEMP% is writable by the normal user. Hold the file open
-            // without write or delete sharing until the script exits, so it can't be swapped, and
-            // check that it wasn't changed before the lock was taken.
-            using var locked = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.Read);
-            using var reader = new StreamReader(locked);
-            if (await reader.ReadToEndAsync() != body)
-                return new CommandResult(false, "The temporary script was modified by another program, so it was not run.");
-
             return powershell
                 ? await RunAsync(PowerShellPath, $"-NoProfile -ExecutionPolicy Bypass -File \"{file}\"")
                 : await RunAsync("cmd.exe", $"/c \"{file}\"");
         }
         catch (Exception ex) { return new CommandResult(false, ex.Message); }
-        finally { try { File.Delete(file); } catch { /* ignore */ } }
+        finally { try { if (dir != null) Directory.Delete(dir, recursive: true); } catch { /* ignore */ } }
     }
 
     /// <summary>

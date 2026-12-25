@@ -9,7 +9,7 @@
 - Running a Restore reset now re-checks the tweaks it undid, so they no longer show as applied until the next launch. Tweaks that can't be read back (powercfg, netsh, PowerShell) still keep their old state
 
 ### Security
-- Tweak scripts ran elevated from the user's temp folder, where another program could replace them first. They are now locked while they run
+- Tweak scripts ran elevated from the user's temp folder, where another program could replace them first. They now run from a new folder that only administrators can access
 - Updates were downloaded to and installed from the temp folder. They now use a new folder that only administrators can access
 
 ### Changed

@@ -5,21 +5,20 @@ using VOIDTUNE.WinUI.Services;
 namespace VOIDTUNE.WinUI.Tests;
 
 /// <summary>
-/// Files that VOIDTUNE runs elevated must not be replaceable by the normal user. These need real
-/// Windows file locking and ACLs, and elevation for the ACL test, so they do nothing elsewhere.
+/// Files that VOIDTUNE runs elevated must not be replaceable by the normal user. These need
+/// Windows ACLs and elevation, so they do nothing elsewhere.
 /// </summary>
 public class ElevatedFileTests
 {
     [Fact]
-    public async Task A_script_runs_but_cannot_be_changed_while_running()
+    public async Task Scripts_run_from_an_admin_directory_that_is_removed_afterwards()
     {
-        if (!OperatingSystem.IsWindows()) return;
-        var r = await CommandRunner.ExecAsync(
-            "PS:try { Set-Content -LiteralPath $PSCommandPath -Value 'x' -ErrorAction Stop; 'changed' } catch { 'write-locked' }; " +
-            "try { Move-Item -LiteralPath $PSCommandPath -Destination \"$PSCommandPath.old\" -ErrorAction Stop; 'moved' } catch { 'move-locked' }");
+        if (!OperatingSystem.IsWindows() || !Environment.IsPrivilegedProcess) return;
+        var r = await CommandRunner.ExecAsync("PS:$PSScriptRoot");
         Assert.True(r.Ok, r.Output);
-        Assert.Equal(new[] { "write-locked", "move-locked" },
-            r.Output.Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries));
+        string programData = Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData);
+        Assert.StartsWith(Path.Combine(programData, "VOIDTUNE-script-"), r.Output, StringComparison.OrdinalIgnoreCase);
+        Assert.False(Directory.Exists(r.Output));
     }
 
     [Fact]

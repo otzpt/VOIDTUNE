@@ -6,8 +6,8 @@ using System.Security.Principal;
 namespace VOIDTUNE.WinUI.Services;
 
 /// <summary>
-/// Creates directories only Administrators and SYSTEM can access, for files that are run elevated
-/// after this process has exited and can no longer hold a lock on them.
+/// Creates directories only Administrators and SYSTEM can access, for scripts and
+/// packages that VOIDTUNE runs elevated.
 /// </summary>
 internal static class AdminDirectory
 {
