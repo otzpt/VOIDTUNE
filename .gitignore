@@ -43,3 +43,6 @@ VOIDTUNE.WinUI/installer/out/
 *.pfx
 *.p12
 codesign.pwd.txt
+
+# Linux build output
+linux/build/

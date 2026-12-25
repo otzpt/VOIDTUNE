@@ -40,3 +40,25 @@ jobs:
         # before it reached a release build on a real machine.
         shell: pwsh
         run: ./VOIDTUNE.WinUI/installer/build.ps1 -Version ci-${{ github.run_number }}
+
+  linux:
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install GTK 4
+        run: sudo apt-get update && sudo apt-get install -y libgtk-4-dev
+
+      - name: Check the scripts
+        run: shellcheck linux/install.sh linux/tests/test.sh
+
+      - name: Test against a fake /sys
+        run: make -C linux test
+
+      - name: Build and install
+        run: |
+          make -C linux CFLAGS="-O2 -Werror"
+          make -C linux install
+          voidtune status
+          make -C linux uninstall
