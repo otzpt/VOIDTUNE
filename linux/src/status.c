@@ -1,0 +1,291 @@
+#include "status.h"
+#include "nvidia.h"
+#include "sys.h"
+
+#include <stdarg.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <time.h>
+
+#define PATH_SIZE 512
+
+__attribute__((format(printf, 4, 5)))
+static void add(Status *st, const char *group, const char *label, const char *fmt, ...)
+{
+    if (st->count == MAX_READINGS)
+        return;
+    Reading *r = &st->readings[st->count++];
+    snprintf(r->group, sizeof r->group, "%s", group);
+    snprintf(r->label, sizeof r->label, "%s", label);
+    va_list ap;
+    va_start(ap, fmt);
+    vsnprintf(r->value, sizeof r->value, fmt, ap);
+    va_end(ap);
+}
+
+__attribute__((format(printf, 2, 3)))
+static void note(Status *st, const char *fmt, ...)
+{
+    if (st->note_count == MAX_NOTES)
+        return;
+    va_list ap;
+    va_start(ap, fmt);
+    vsnprintf(st->notes[st->note_count++], NOTE_SIZE, fmt, ap);
+    va_end(ap);
+}
+
+/* Value of the first "key<sep>value" line in a file such as os-release or cpuinfo. */
+static bool find_key(const char *path, const char *key, char sep, char *out, size_t size)
+{
+    char full[PATH_SIZE], line[1024];
+    snprintf(full, sizeof full, "%s%s", sys_root(), path);
+    FILE *f = fopen(full, "re");
+    if (!f)
+        return false;
+    bool found = false;
+    size_t len = strlen(key);
+    while (!found && fgets(line, sizeof line, f)) {
+        char *v = strchr(line, sep);
+        if (strncmp(line, key, len) != 0 || !v || line + len + strspn(line + len, " \t") != v)
+            continue;
+        v++;
+        v += strspn(v, " \t\"");
+        v[strcspn(v, "\"\n")] = '\0';
+        snprintf(out, size, "%s", v);
+        found = true;
+    }
+    fclose(f);
+    return found;
+}
+
+static long long meminfo_kb(const char *key)
+{
+    char v[64];
+    return find_key("/proc/meminfo", key, ':', v, sizeof v) ? atoll(v) : 0;
+}
+
+static bool cpu_times(unsigned long long *busy, unsigned long long *total)
+{
+    char line[256];
+    unsigned long long t[8] = { 0 };
+    if (!sys_read("/proc/stat", line, sizeof line)
+        || sscanf(line, "cpu %llu %llu %llu %llu %llu %llu %llu %llu", &t[0], &t[1], &t[2], &t[3], &t[4], &t[5],
+                  &t[6], &t[7]) != 8)
+        return false;
+    *total = 0;
+    for (int i = 0; i < 8; i++)
+        *total += t[i];
+    *busy = *total - t[3] - t[4]; /* idle and iowait */
+    return true;
+}
+
+static void read_cpu(Status *st)
+{
+    static unsigned long long last_busy, last_total;
+    unsigned long long busy, total;
+    char model[96];
+    if (find_key("/proc/cpuinfo", "model name", ':', model, sizeof model))
+        add(st, "CPU", "Model", "%s", model);
+
+    if (!last_total && cpu_times(&last_busy, &last_total))
+        nanosleep(&(struct timespec){ .tv_nsec = 200000000 }, NULL);
+    if (cpu_times(&busy, &total)) {
+        if (total > last_total && busy >= last_busy)
+            add(st, "CPU", "Use", "%.0f %%", 100.0 * (double)(busy - last_busy) / (double)(total - last_total));
+        last_busy = busy;
+        last_total = total;
+    }
+
+    glob_t g;
+    if (!sys_glob("/sys/devices/system/cpu/cpufreq/policy*/scaling_cur_freq", &g))
+        return;
+    long long sum = 0, max = 0, khz;
+    int n = 0;
+    for (size_t i = 0; i < g.gl_pathc; i++) {
+        if (!sys_read_long(sys_strip(g.gl_pathv[i]), &khz))
+            continue;
+        sum += khz;
+        n++;
+        if (khz > max)
+            max = khz;
+    }
+    globfree(&g);
+    if (n)
+        add(st, "CPU", "Clock", "%.2f GHz average, %.2f GHz fastest core", (double)sum / n / 1e6, (double)max / 1e6);
+}
+
+static void read_memory(Status *st)
+{
+    double gib = 1048576.0;
+    long long total = meminfo_kb("MemTotal"), avail = meminfo_kb("MemAvailable");
+    long long swap = meminfo_kb("SwapTotal"), swap_free = meminfo_kb("SwapFree");
+    if (total)
+        add(st, "Memory", "Used", "%.1f of %.1f GiB", (double)(total - avail) / gib, (double)total / gib);
+    if (swap)
+        add(st, "Memory", "Swap used", "%.1f of %.1f GiB", (double)(swap - swap_free) / gib, (double)swap / gib);
+
+    char line[128];
+    int avg60; /* whole percent: %f would expect a decimal comma in some languages */
+    if (sys_read("/proc/pressure/memory", line, sizeof line) && sscanf(line, "some avg10=%*d.%*d avg60=%d", &avg60) == 1
+        && avg60 >= 10)
+        note(st, "Programs spent %d %% of the last minute waiting for memory. Close something large.", avg60);
+}
+
+static const char *chip_group(const char *chip)
+{
+    static const char *const known[][2] = {
+        { "k10temp", "CPU" },      { "zenpower", "CPU" }, { "coretemp", "CPU" }, { "amdgpu", "AMD GPU" },
+        { "nvme", "SSD" },         { "spd5118", "RAM" },  { "jc42", "RAM" },     { "acpitz", "Mainboard" },
+        { "drivetemp", "Drive" },  { "ath", "Wi-Fi" },    { "iwlwifi", "Wi-Fi" }, { "mt7", "Wi-Fi" },
+        { "r8169", "Network" },    { "prom21_xhci", "USB controller" },
+    };
+    for (size_t i = 0; i < sizeof known / sizeof known[0]; i++)
+        if (strncmp(chip, known[i][0], strlen(known[i][0])) == 0)
+            return known[i][1]; /* a prefix, since some names end in a device address */
+    return chip;
+}
+
+/* Adds every <kind>N_<suffix> reading of one hwmon chip. */
+static void read_sensors(Status *st, const char *dir, const char *group, const char *kind, const char *suffix)
+{
+    char pattern[PATH_SIZE];
+    snprintf(pattern, sizeof pattern, "%s/%s[0-9]*_%s", dir, kind, suffix);
+    glob_t g;
+    if (!sys_glob(pattern, &g))
+        return;
+    for (size_t i = 0; i < g.gl_pathc; i++) {
+        const char *path = sys_strip(g.gl_pathv[i]);
+        const char *file = strrchr(path, '/') + 1;
+        int stem = (int)strcspn(file, "_");
+        char other[PATH_SIZE], name[64], label[48];
+        long long v, crit;
+        if (!sys_read_long(path, &v))
+            continue; /* the sensor exists but has nothing to report, such as a sleeping GPU */
+        snprintf(name, sizeof name, "%.*s_label", stem, file);
+        sys_sibling(path, name, other, sizeof other);
+        bool labelled = sys_read(other, label, sizeof label);
+
+        if (strcmp(kind, "temp") == 0) {
+            if (v <= -40000 || v > 150000)
+                continue; /* unconnected sensors report values like -128 or 255 */
+            add(st, group, labelled ? label : "Temperature", "%.0f °C", (double)v / 1000);
+            snprintf(name, sizeof name, "%.*s_crit", stem, file);
+            sys_sibling(path, name, other, sizeof other);
+            if (sys_read_long(other, &crit) && crit > 0 && v >= crit - 5000)
+                note(st, "%s is at %.0f °C, close to its %.0f °C limit. Check its cooling.", group, (double)v / 1000,
+                     (double)crit / 1000);
+        } else if (strcmp(kind, "fan") == 0) {
+            snprintf(name, sizeof name, "Fan %.*s", stem - 3, file + 3);
+            add(st, group, labelled ? label : name, "%lld RPM", v);
+        } else {
+            add(st, group, labelled ? label : "Power", "%.1f W", (double)v / 1e6);
+        }
+    }
+    globfree(&g);
+}
+
+static void read_hwmon(Status *st)
+{
+    glob_t g;
+    if (!sys_glob("/sys/class/hwmon/hwmon*/name", &g))
+        return;
+    for (size_t i = 0; i < g.gl_pathc; i++) {
+        char chip[32], other[32], dir[PATH_SIZE], group[48];
+        const char *path = sys_strip(g.gl_pathv[i]);
+        if (!sys_read(path, chip, sizeof chip))
+            continue;
+        /* Number the second and later chips of the same kind. */
+        int same = 1;
+        for (size_t j = 0; j < i; j++)
+            if (sys_read(sys_strip(g.gl_pathv[j]), other, sizeof other)
+                && strcmp(chip_group(other), chip_group(chip)) == 0)
+                same++;
+        if (same > 1)
+            snprintf(group, sizeof group, "%s %d", chip_group(chip), same);
+        else
+            snprintf(group, sizeof group, "%s", chip_group(chip));
+        snprintf(dir, sizeof dir, "%.*s", (int)(strrchr(path, '/') - path), path);
+        read_sensors(st, dir, group, "temp", "input");
+        read_sensors(st, dir, group, "fan", "input");
+        read_sensors(st, dir, group, "power", "input");
+        read_sensors(st, dir, group, "power", "average");
+    }
+    globfree(&g);
+}
+
+static void read_battery(Status *st)
+{
+    glob_t g;
+    if (!sys_glob("/sys/class/power_supply/BAT*/capacity", &g))
+        return;
+    for (size_t i = 0; i < g.gl_pathc; i++) {
+        const char *path = sys_strip(g.gl_pathv[i]);
+        char other[PATH_SIZE], state[32] = "unknown";
+        long long pct;
+        sys_sibling(path, "status", other, sizeof other);
+        sys_read(other, state, sizeof state);
+        if (sys_read_long(path, &pct))
+            add(st, "Battery", "Charge", "%lld %%, %s", pct, state);
+    }
+    globfree(&g);
+}
+
+/* These services set the same CPU settings and can overwrite a change made here. */
+static void check_power_services(Status *st)
+{
+    /* /proc/PID/comm is cut to 15 characters. */
+    static const char *const comms[][2] = {
+        { "power-profiles-", "power-profiles-daemon" }, { "tuned", "tuned" }, { "auto-cpufreq", "auto-cpufreq" },
+    };
+    glob_t g;
+    if (!sys_glob("/proc/[0-9]*/comm", &g))
+        return;
+    for (size_t k = 0; k < sizeof comms / sizeof comms[0]; k++) {
+        for (size_t i = 0; i < g.gl_pathc; i++) {
+            char comm[32];
+            if (!sys_read(sys_strip(g.gl_pathv[i]), comm, sizeof comm) || strcmp(comm, comms[k][0]) != 0)
+                continue;
+            note(st, "%s is running and can overwrite CPU settings made here.", comms[k][1]);
+            break;
+        }
+    }
+    globfree(&g);
+}
+
+static int by_group(const void *a, const void *b)
+{
+    const Reading *x = *(const Reading *const *)a, *y = *(const Reading *const *)b;
+    int c = strcmp(x->group, y->group);
+    return c ? c : (x > y) - (x < y); /* keep the reading order inside a group */
+}
+
+/* The CPU appears in both cpufreq and hwmon, so bring each group's readings together. */
+static void sort_readings(Status *st)
+{
+    const Reading *order[MAX_READINGS];
+    static Reading sorted[MAX_READINGS];
+    for (int i = 0; i < st->count; i++)
+        order[i] = &st->readings[i];
+    qsort(order, (size_t)st->count, sizeof order[0], by_group);
+    for (int i = 0; i < st->count; i++)
+        sorted[i] = *order[i];
+    memcpy(st->readings, sorted, (size_t)st->count * sizeof sorted[0]);
+}
+
+void status_read(Status *st)
+{
+    st->count = st->note_count = 0;
+    char v[96];
+    if (find_key("/etc/os-release", "PRETTY_NAME", '=', v, sizeof v))
+        add(st, "System", "Distribution", "%s", v);
+    if (sys_read("/proc/sys/kernel/osrelease", v, sizeof v))
+        add(st, "System", "Kernel", "%s", v);
+    read_cpu(st);
+    read_memory(st);
+    read_hwmon(st);
+    nvidia_read(st, add);
+    read_battery(st);
+    check_power_services(st);
+    sort_readings(st);
+}

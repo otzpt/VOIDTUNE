@@ -37,3 +37,23 @@ jobs:
             VOIDTUNE.WinUI/installer/out/VOIDTUNE-Setup.msi
           name: VOIDTUNE ${{ github.ref_name }}
           generate_release_notes: true
+
+  linux:
+    needs: build # that job creates the release this one adds files to
+    runs-on: ubuntu-latest
+    container: ubuntu:22.04 # an old glibc, so the program runs on newer distributions too
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install the build tools
+        run: apt-get update && apt-get install -y gcc make pkg-config libgtk-4-dev
+
+      - name: Test and package
+        run: make -C linux test dist
+
+      - name: Add to the release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            linux/build/voidtune-linux-x86_64.tar.gz
+            linux/build/voidtune-linux-x86_64.tar.gz.sha256

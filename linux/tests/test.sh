@@ -1,0 +1,104 @@
+#!/bin/sh
+# Runs the command against a fake /sys, /proc and /run. Nothing on the real system is touched.
+set -eu
+BIN=$(realpath "$1")
+BASE=$(mktemp -d)
+trap 'rm -rf "${BASE:?}"' EXIT
+
+fail() { echo "FAIL: $1" >&2; exit 1; }
+is()   { [ "$(cat "$T$1")" = "$2" ] || fail "$1 is '$(cat "$T$1")', expected '$2'"; }
+no()   { if "$BIN" "$@" >"$T/out" 2>&1; then fail "should have failed: $*"; fi; }
+put()  { mkdir -p "$T$(dirname "$1")"; printf '%s\n' "$2" >"$T$1"; }
+
+# Each case gets its own empty tree.
+empty() { T=$(mktemp -d "$BASE/XXXXXX"); export VOIDTUNE_ROOT="$T"; mkdir "$T/run"; }
+
+CPU=/sys/devices/system/cpu/cpufreq
+two_cores() {
+    empty
+    for p in 0 1; do
+        put $CPU/policy$p/scaling_governor powersave
+        put $CPU/policy$p/scaling_available_governors "performance powersave"
+        put $CPU/policy$p/energy_performance_preference balance_performance
+        put $CPU/policy$p/energy_performance_available_preferences "default performance balance_performance power"
+        put $CPU/policy$p/scaling_cur_freq 3000000
+    done
+}
+
+# A change reaches every core, and undo restores the values from before the first change.
+two_cores
+put $CPU/boost 1
+"$BIN" set governor=performance energy=power boost=off >/dev/null
+is $CPU/policy0/scaling_governor performance
+is $CPU/policy1/scaling_governor performance
+is $CPU/policy1/energy_performance_preference power
+is $CPU/boost 0
+"$BIN" set governor=powersave boost=on >/dev/null
+"$BIN" set boost=off >/dev/null
+"$BIN" settings | grep -q 'Changed since boot' || fail "settings does not report the change"
+"$BIN" undo >/dev/null
+is $CPU/policy0/scaling_governor powersave
+is $CPU/policy1/energy_performance_preference balance_performance
+is $CPU/boost 1
+[ ! -e "$T/run/voidtune/original" ] || fail "undo left its state behind"
+[ "$("$BIN" undo)" = "Nothing to undo" ] || fail "second undo"
+
+# Different values per core are shown as mixed, and each core gets its own value back.
+put $CPU/policy1/scaling_governor performance
+"$BIN" settings | grep -q 'governor *mixed' || fail "mixed not shown"
+"$BIN" set governor=powersave >/dev/null
+"$BIN" undo >/dev/null
+is $CPU/policy0/scaling_governor powersave
+is $CPU/policy1/scaling_governor performance
+
+# Values and names the kernel doesn't offer never reach a file.
+two_cores
+put $CPU/boost 1
+no set governor=turbo
+no set boost=1
+no set fan=9
+no set governor
+no set
+no nonsense
+is $CPU/policy0/scaling_governor powersave
+[ ! -e "$T/run/voidtune/original" ] || fail "a refused change saved state"
+
+# If one core fails, the cores already changed go back. Root ignores file modes, so skip it there.
+if [ "$(id -u)" != 0 ]; then
+    two_cores
+    chmod a-w "$T$CPU/policy1/scaling_governor"
+    no set governor=performance
+    is $CPU/policy0/scaling_governor powersave
+    grep -q 'cannot write' "$T/out" || fail "wrong message: $(cat "$T/out")"
+fi
+
+# Intel's file is inverted: no_turbo=1 means boost off.
+two_cores
+put /sys/devices/system/cpu/intel_pstate/no_turbo 0
+"$BIN" set boost=off >/dev/null
+is /sys/devices/system/cpu/intel_pstate/no_turbo 1
+"$BIN" undo >/dev/null
+is /sys/devices/system/cpu/intel_pstate/no_turbo 0
+
+# Readings: units, a hot sensor, an unconnected one, two chips of one kind, a battery.
+two_cores
+H=/sys/class/hwmon
+put $H/hwmon0/name k10temp; put $H/hwmon0/temp1_label Tctl; put $H/hwmon0/temp1_input 93000; put $H/hwmon0/temp1_crit 95000
+put $H/hwmon0/temp2_input -128000
+put $H/hwmon1/name nvme; put $H/hwmon1/temp1_input 40000
+put $H/hwmon2/name nvme; put $H/hwmon2/temp1_input 41000
+put $H/hwmon3/name hp; put $H/hwmon3/fan1_input 2200; put $H/hwmon3/power1_input 15500000
+put /sys/class/power_supply/BAT0/capacity 80; put /sys/class/power_supply/BAT0/status Discharging
+put /proc/pressure/memory "some avg10=30.00 avg60=25.00 avg300=1.00 total=1"
+put /proc/77/comm tuned
+"$BIN" status >"$T/out"
+for want in 'Tctl *93 °C' 'SSD 2' '2200 RPM' '15.5 W' '80 %, Discharging' '3.00 GHz' 'close to its 95' '25 % of the last minute' 'tuned is running'; do
+    grep -q "$want" "$T/out" || { cat "$T/out"; fail "status is missing: $want"; }
+done
+if grep -q -- '-128' "$T/out"; then fail "unconnected sensor shown"; fi
+
+# An empty system must not crash anything.
+empty
+"$BIN" status >/dev/null
+"$BIN" settings >/dev/null
+echo "all tests passed"
