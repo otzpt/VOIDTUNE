@@ -76,7 +76,7 @@ public static class CommandRunner
     /// '...ps1' is not recognized", which real PowerShell never does since -File is a core
     /// parameter it always understands. The System32 path can't be shadowed this way.
     /// </summary>
-    private static readonly string PowerShellPath = ResolvePowerShellPath();
+    internal static readonly string PowerShellPath = ResolvePowerShellPath();
 
     private static string ResolvePowerShellPath()
     {

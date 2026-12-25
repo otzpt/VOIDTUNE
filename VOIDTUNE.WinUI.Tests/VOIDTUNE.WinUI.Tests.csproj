@@ -16,6 +16,8 @@
     <PackageReference Include="xunit" Version="2.5.3" />
     <PackageReference Include="xunit.runner.visualstudio" Version="2.5.3" />
     <PackageReference Include="CommunityToolkit.Mvvm" Version="8.*" />
+    <PackageReference Include="System.ServiceProcess.ServiceController" Version="8.*" />
+    <PackageReference Include="System.Management" Version="8.*" />
   </ItemGroup>
 
   <ItemGroup>
@@ -26,23 +28,12 @@
     Deliberately NOT a ProjectReference to VOIDTUNE.WinUI.csproj: that project's UseWinUI/
     WindowsAppSDK build pulls in MSIX/PRI resource-packaging targets (ExpandPriContent etc.)
     that require Visual Studio's UWP packaging workload, not just the .NET SDK — overkill for
-    testing plain data/logic classes that have zero WinUI dependency. Compiling the specific
-    files directly keeps this test project buildable with just `dotnet build`.
+    testing plain data/logic classes that have zero WinUI dependency. Compiling the
+    Services and Models folders directly keeps this test project buildable with just `dotnet build`.
   -->
   <ItemGroup>
-    <Compile Include="..\VOIDTUNE.WinUI\Models\Tweak.cs" Link="Source\Tweak.cs" />
-    <Compile Include="..\VOIDTUNE.WinUI\Services\TweakCatalog.cs" Link="Source\TweakCatalog.cs" />
-    <Compile Include="..\VOIDTUNE.WinUI\Services\HardwareInfo.cs" Link="Source\HardwareInfo.cs" />
-    <Compile Include="..\VOIDTUNE.WinUI\Services\SystemMonitor.cs" Link="Source\SystemMonitor.cs" />
-    <Compile Include="..\VOIDTUNE.WinUI\Services\VoidSchedulerService.cs" Link="Source\VoidSchedulerService.cs" />
-    <Compile Include="..\VOIDTUNE.WinUI\Services\StressTestService.cs" Link="Source\StressTestService.cs" />
-    <Compile Include="..\VOIDTUNE.WinUI\Services\FallbackSynth.cs" Link="Source\FallbackSynth.cs" />
-    <Compile Include="..\VOIDTUNE.WinUI\Services\TweakVerifier.cs" Link="Source\TweakVerifier.cs" />
-    <Compile Include="..\VOIDTUNE.WinUI\Services\AppSettingsStore.cs" Link="Source\AppSettingsStore.cs" />
-    <Compile Include="..\VOIDTUNE.WinUI\Services\CpuProfile.cs" Link="Source\CpuProfile.cs" />
-    <Compile Include="..\VOIDTUNE.WinUI\Services\HealthScore.cs" Link="Source\HealthScore.cs" />
-    <Compile Include="..\VOIDTUNE.WinUI\Services\StartupTarget.cs" Link="Source\StartupTarget.cs" />
-    <Compile Include="..\VOIDTUNE.WinUI\Services\RecallRepairService.cs" Link="Source\RecallRepairService.cs" />
+    <Compile Include="..\VOIDTUNE.WinUI\Services\*.cs" LinkBase="Source" />
+    <Compile Include="..\VOIDTUNE.WinUI\Models\*.cs" LinkBase="Source" />
   </ItemGroup>
 
 </Project>

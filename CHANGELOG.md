@@ -8,6 +8,10 @@
 - Startup repair removes the values left behind by the tweaks removed in 0.8.21, including the NVIDIA values that landed on the AMD iGPU key
 - Running a Restore reset now re-checks the tweaks it undid, so they no longer show as applied until the next launch. Tweaks that can't be read back (powercfg, netsh, PowerShell) still keep their old state
 
+### Security
+- Tweak scripts ran elevated from the user's temp folder, where another program could replace them first. They are now locked while they run
+- Updates were downloaded to and installed from the temp folder. They now use a new folder that only administrators can access
+
 ### Changed
 - De-prioritize Background Processes now only lowers SearchIndexer. Idle priority on sihost, ctfmon and fontdrvhost made the desktop and typing lag under load; startup repair removes those values
 
