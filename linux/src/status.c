@@ -132,28 +132,52 @@ static void read_memory(Status *st)
         note(st, "Programs spent %d %% of the last minute waiting for memory. Close something large.", avg60);
 }
 
-static const char *chip_group(const char *chip)
+typedef struct {
+    const char *prefix; /* of the driver name, since some end in a device address */
+    const char *group;
+    const char *row; /* set for devices shown as one line each inside a shared group */
+} Chip;
+
+static const Chip *find_chip(const char *name)
 {
-    static const char *const known[][2] = {
-        { "k10temp", "CPU" },      { "zenpower", "CPU" }, { "coretemp", "CPU" }, { "amdgpu", "AMD GPU" },
-        { "nvme", "SSD" },         { "spd5118", "RAM" },  { "jc42", "RAM" },     { "acpitz", "Mainboard" },
-        { "drivetemp", "Drive" },  { "ath", "Wi-Fi" },    { "iwlwifi", "Wi-Fi" }, { "mt7", "Wi-Fi" },
-        { "r8169", "Network" },    { "prom21_xhci", "USB controller" },
+    static const Chip known[] = {
+        { "k10temp", "CPU", NULL },         { "zenpower", "CPU", NULL },     { "coretemp", "CPU", NULL },
+        { "amdgpu", "AMD GPU", NULL },      { "acpitz", "Mainboard", NULL }, { "nvme", "Drives", "SSD" },
+        { "drivetemp", "Drives", "Drive" }, { "spd5118", "RAM", "Module" },  { "jc42", "RAM", "Module" },
+        { "r8169", "Network", "Ethernet" }, { "ath", "Network", "Wi-Fi" },   { "iwlwifi", "Network", "Wi-Fi" },
+        { "mt7", "Network", "Wi-Fi" },      { "prom21_xhci", "Chipset", "Chip" },
     };
     for (size_t i = 0; i < sizeof known / sizeof known[0]; i++)
-        if (strncmp(chip, known[i][0], strlen(known[i][0])) == 0)
-            return known[i][1]; /* a prefix, since some names end in a device address */
-    return chip;
+        if (strncmp(name, known[i].prefix, strlen(known[i].prefix)) == 0)
+            return &known[i];
+    return NULL;
 }
 
-/* Adds every <kind>N_<suffix> reading of one hwmon chip. */
-static void read_sensors(Status *st, const char *dir, const char *group, const char *kind, const char *suffix)
+/* Plain names for the drivers' sensor labels. */
+static const char *plain_label(const char *label)
+{
+    static const char *const names[][2] = {
+        { "Tctl", "Temperature" }, { "Package id 0", "Temperature" }, { "edge", "Temperature" },
+        { "junction", "Hotspot" }, { "mem", "Memory" },               { "Tccd1", "Core chip 1" },
+        { "Tccd2", "Core chip 2" }, { "PPT", "Power" },
+    };
+    for (size_t i = 0; i < sizeof names / sizeof names[0]; i++)
+        if (strcmp(label, names[i][0]) == 0)
+            return names[i][1];
+    return label;
+}
+
+/* Adds every <kind>N_<suffix> reading of one hwmon chip. With row set, only the first sensor is
+ * shown, under that name: on drives it is the one the manufacturer's limits refer to. */
+static int read_sensors(Status *st, const char *dir, const char *group, const char *row, const char *kind,
+                        const char *suffix)
 {
     char pattern[PATH_SIZE];
-    snprintf(pattern, sizeof pattern, "%s/%s[0-9]*_%s", dir, kind, suffix);
+    snprintf(pattern, sizeof pattern, "%s/%s[%s]*_%s", dir, kind, row ? "1" : "0-9", suffix);
     glob_t g;
+    int added = 0;
     if (!sys_glob(pattern, &g))
-        return;
+        return 0;
     for (size_t i = 0; i < g.gl_pathc; i++) {
         const char *path = sys_strip(g.gl_pathv[i]);
         const char *file = strrchr(path, '/') + 1;
@@ -164,54 +188,90 @@ static void read_sensors(Status *st, const char *dir, const char *group, const c
             continue; /* the sensor exists but has nothing to report, such as a sleeping GPU */
         snprintf(name, sizeof name, "%.*s_label", stem, file);
         sys_sibling(path, name, other, sizeof other);
-        bool labelled = sys_read(other, label, sizeof label);
+        const char *shown = row ? row : sys_read(other, label, sizeof label) ? plain_label(label) : NULL;
 
         if (strcmp(kind, "temp") == 0) {
             if (v <= -40000 || v > 150000)
                 continue; /* unconnected sensors report values like -128 or 255 */
-            add(st, group, labelled ? label : "Temperature", "%.0f °C", (double)v / 1000);
+            add(st, group, shown ? shown : "Temperature", "%.0f °C", (double)v / 1000);
             snprintf(name, sizeof name, "%.*s_crit", stem, file);
             sys_sibling(path, name, other, sizeof other);
             if (sys_read_long(other, &crit) && crit > 0 && v >= crit - 5000)
-                note(st, "%s is at %.0f °C, close to its %.0f °C limit. Check its cooling.", group, (double)v / 1000,
-                     (double)crit / 1000);
+                note(st, "%s is at %.0f °C, close to its %.0f °C limit. Check its cooling.", row ? row : group,
+                     (double)v / 1000, (double)crit / 1000);
         } else if (strcmp(kind, "fan") == 0) {
             snprintf(name, sizeof name, "Fan %.*s", stem - 3, file + 3);
-            add(st, group, labelled ? label : name, "%lld RPM", v);
+            add(st, group, shown ? shown : name, "%lld RPM", v);
         } else {
-            add(st, group, labelled ? label : "Power", "%.1f W", (double)v / 1e6);
+            add(st, group, shown ? shown : "Power", "%.1f W", (double)v / 1e6);
         }
+        added++;
     }
     globfree(&g);
+    return added;
+}
+
+static bool same_kind(const char *a, const char *b)
+{
+    const Chip *x = find_chip(a), *y = find_chip(b);
+    if (!x || !y)
+        return strcmp(a, b) == 0;
+    return strcmp(x->group, y->group) == 0 && (!x->row || strcmp(x->row, y->row) == 0);
 }
 
 static void read_hwmon(Status *st)
 {
     glob_t g;
+    int fans = 0;
     if (!sys_glob("/sys/class/hwmon/hwmon*/name", &g))
         return;
     for (size_t i = 0; i < g.gl_pathc; i++) {
-        char chip[32], other[32], dir[PATH_SIZE], group[48];
+        char name[32], other[PATH_SIZE], dir[PATH_SIZE], group[48], row[48], model[48];
         const char *path = sys_strip(g.gl_pathv[i]);
-        if (!sys_read(path, chip, sizeof chip))
+        if (!sys_read(path, name, sizeof name))
             continue;
-        /* Number the second and later chips of the same kind. */
-        int same = 1;
-        for (size_t j = 0; j < i; j++)
-            if (sys_read(sys_strip(g.gl_pathv[j]), other, sizeof other)
-                && strcmp(chip_group(other), chip_group(chip)) == 0)
-                same++;
-        if (same > 1)
-            snprintf(group, sizeof group, "%s %d", chip_group(chip), same);
-        else
-            snprintf(group, sizeof group, "%s", chip_group(chip));
+        int nth = 1, total = 0;
+        for (size_t j = 0; j < g.gl_pathc; j++) {
+            if (sys_read(sys_strip(g.gl_pathv[j]), other, sizeof other) && same_kind(name, other)) {
+                total++;
+                nth += j < i;
+            }
+        }
+        const Chip *chip = find_chip(name);
+        const char *base = chip ? chip->group : name;
         snprintf(dir, sizeof dir, "%.*s", (int)(strrchr(path, '/') - path), path);
-        read_sensors(st, dir, group, "temp", "input");
-        read_sensors(st, dir, group, "fan", "input");
-        read_sensors(st, dir, group, "power", "input");
-        read_sensors(st, dir, group, "power", "average");
+
+        if (chip && chip->row) {
+            snprintf(row, sizeof row, total > 1 ? "%s %d" : "%s", chip->row, nth);
+            snprintf(other, sizeof other, "%.400s/device/model", dir);
+            if (strcmp(base, "Drives") == 0 && sys_read(other, model, sizeof model)) {
+                for (size_t n = strlen(model); n && model[n - 1] == ' ';)
+                    model[--n] = '\0'; /* the kernel pads it with spaces */
+                if (*model)
+                    snprintf(row, sizeof row, "%s", model);
+            }
+            read_sensors(st, dir, base, row, "temp", "input");
+            continue;
+        }
+        snprintf(group, sizeof group, total > 1 && nth > 1 ? "%s %d" : "%s", base, nth);
+        read_sensors(st, dir, group, NULL, "temp", "input");
+        int found = read_sensors(st, dir, group, NULL, "fan", "input");
+        bool amdgpu = strcmp(name, "amdgpu") == 0;
+        if (!amdgpu)
+            fans += found;
+
+        /* A GPU built into the CPU reports the power of the whole chip, and the driver gives it no
+         * power cap: https://docs.kernel.org/gpu/amdgpu/thermal.html */
+        snprintf(other, sizeof other, "%.400s/power1_cap", dir);
+        long long cap;
+        bool built_in = amdgpu && !sys_read_long(other, &cap);
+        if (!read_sensors(st, dir, built_in ? "CPU" : group, built_in ? "Package power" : NULL, "power", "input"))
+            read_sensors(st, dir, built_in ? "CPU" : group, built_in ? "Package power" : NULL, "power", "average");
     }
     globfree(&g);
+    if (!fans)
+        note(st, "No case or CPU fan sensors found. Desktops often need a mainboard sensor driver for them, "
+                 "which sensors-detect from lm_sensors can find.");
 }
 
 static void read_battery(Status *st)

@@ -43,6 +43,11 @@ sudo voidtune undo
 | `governor` | How the kernel picks the CPU clock |
 | `energy` | Hint to the CPU: speed or saving power. Under the `performance` governor only `performance` is allowed |
 | `boost` | Clocks above base speed |
+| `splitlock` | Slowdown the kernel gives programs that use [split locks](https://docs.kernel.org/admin-guide/sysctl/kernel.html#split-lock-mitigate-x86-only), which includes some games. Off removes it, but lets such a program slow down the whole computer |
+| `hugepages` | [Transparent huge pages](https://docs.kernel.org/admin-guide/mm/transhuge.html): `always` can speed up programs that use a lot of memory, and uses more of it |
+| `pcie` | PCIe power saving. `performance` turns it off: less delay, more power |
+
+Whether a setting helps depends on your computer and the program, so measure before and after.
 
 Changes last until you restart. The first one saves the original values in `/run/voidtune`, and `undo` puts them all back. The window runs as your user and asks for your password through polkit when you apply.
 

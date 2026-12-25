@@ -30,6 +30,7 @@ static GtkWidget *label(const char *text, const char *css)
     GtkWidget *w = gtk_label_new(text);
     gtk_label_set_xalign(GTK_LABEL(w), 0);
     gtk_label_set_wrap(GTK_LABEL(w), TRUE);
+    gtk_label_set_max_width_chars(GTK_LABEL(w), 60); /* keeps the page narrow in a wide window */
     if (css)
         gtk_widget_add_css_class(w, css);
     return w;
@@ -246,13 +247,15 @@ static void activate(GtkApplication *gtk)
     }
     app.window = gtk_application_window_new(gtk);
     gtk_window_set_title(GTK_WINDOW(app.window), "VOIDTUNE");
-    gtk_window_set_default_size(GTK_WINDOW(app.window), 560, 720);
+    gtk_window_set_default_size(GTK_WINDOW(app.window), 600, 760);
 
     GtkWidget *page = gtk_box_new(GTK_ORIENTATION_VERTICAL, 16);
     gtk_widget_set_margin_top(page, 24);
     gtk_widget_set_margin_bottom(page, 24);
     gtk_widget_set_margin_start(page, 24);
     gtk_widget_set_margin_end(page, 24);
+
+    gtk_widget_set_halign(page, GTK_ALIGN_CENTER);
 
     app.notes = label("", NULL);
     app.settings = gtk_box_new(GTK_ORIENTATION_VERTICAL, 16);

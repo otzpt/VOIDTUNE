@@ -42,8 +42,38 @@ static const Setting table[] = {
       "/sys/devices/system/cpu/cpufreq/boost", NULL, { { "on", "1" }, { "off", "0" } } },
     { { "boost", "CPU boost", "Off keeps the CPU at base clock: slower, cooler, less power" },
       "/sys/devices/system/cpu/intel_pstate/no_turbo", NULL, { { "on", "0" }, { "off", "1" } } },
+    { { "splitlock", "Split lock slowdown",
+        "Off lets programs that use split locks, including some games, run at full speed. Such a program "
+        "can then slow down the whole computer" },
+      "/proc/sys/kernel/split_lock_mitigate", NULL, { { "on", "1" }, { "off", "0" } } },
+    { { "hugepages", "Huge pages",
+        "always can speed up programs that use a lot of memory, but uses more of it. madvise leaves it to "
+        "each program. Affects programs started afterwards" },
+      "/sys/kernel/mm/transparent_hugepage/enabled", "enabled", { { 0 } } },
+    { { "pcie", "PCIe power saving",
+        "performance keeps links to the GPU and SSDs awake: less delay, more power. default follows the BIOS" },
+      "/sys/module/pcie_aspm/parameters/policy", "policy", { { 0 } } },
 };
 enum { TABLE_SIZE = sizeof table / sizeof table[0] };
+
+/* Reads a value. Some files list every choice and mark the current one: "always [madvise] never". */
+static bool read_value(const char *path, char out[VALUE_SIZE])
+{
+    char line[LINE_SIZE];
+    if (!sys_read(path, line, sizeof line))
+        return false;
+    char *start = strchr(line, '['), *end = start ? strchr(start, ']') : NULL;
+    if (end) {
+        *end = '\0';
+        start++;
+    } else {
+        start = line;
+    }
+    if (strlen(start) >= VALUE_SIZE)
+        return false;
+    strcpy(out, start);
+    return true;
+}
 
 static bool available(const Setting *s)
 {
@@ -89,7 +119,7 @@ int setting_choices(const Setting *s, char out[MAX_CHOICES][VALUE_SIZE])
     if (!sys_read(path, line, sizeof line))
         return 0;
     char *save = NULL;
-    for (char *w = strtok_r(line, " ", &save); w && n < MAX_CHOICES; w = strtok_r(NULL, " ", &save))
+    for (char *w = strtok_r(line, " []", &save); w && n < MAX_CHOICES; w = strtok_r(NULL, " []", &save))
         snprintf(out[n++], VALUE_SIZE, "%s", w);
     return n;
 }
@@ -102,7 +132,7 @@ bool setting_current(const Setting *s, char out[VALUE_SIZE])
     char value[VALUE_SIZE];
     bool ok = false;
     for (size_t i = 0; i < g.gl_pathc; i++) {
-        ok = sys_read(sys_strip(g.gl_pathv[i]), value, sizeof value);
+        ok = read_value(sys_strip(g.gl_pathv[i]), value);
         if (!ok)
             break;
         if (i == 0) {
@@ -190,7 +220,7 @@ static bool save_original(char *err, size_t size)
             continue;
         for (size_t j = 0; j < g.gl_pathc; j++) {
             char value[VALUE_SIZE];
-            if (sys_read(sys_strip(g.gl_pathv[j]), value, sizeof value))
+            if (read_value(sys_strip(g.gl_pathv[j]), value))
                 fprintf(f, "%s=%s\n", sys_strip(g.gl_pathv[j]), value);
         }
         globfree(&g);
@@ -222,12 +252,12 @@ static bool write_all(const Setting *s, const char *raw, char *err, size_t size)
     for (; ok && done < g.gl_pathc; done++) {
         const char *path = sys_strip(g.gl_pathv[done]);
         char now[VALUE_SIZE];
-        if (!sys_read(path, old[done], sizeof old[done])) {
+        if (!read_value(path, old[done])) {
             ok = fail(err, size, "cannot read", path);
         } else if (!sys_write(path, raw)) {
             ok = fail(err, size, "cannot write", path);
             old[done][0] = '\0'; /* unchanged, so nothing to roll back */
-        } else if (!sys_read(path, now, sizeof now) || strcmp(now, raw) != 0) {
+        } else if (!read_value(path, now) || strcmp(now, raw) != 0) {
             snprintf(err, size, "%s did not accept %s", path, raw);
             ok = false;
         }
@@ -293,7 +323,7 @@ bool settings_undo(char *err, size_t err_size)
             continue;
         }
         char now[VALUE_SIZE];
-        if (sys_read(line, now, sizeof now) && strcmp(now, value) == 0)
+        if (read_value(line, now) && strcmp(now, value) == 0)
             continue;
         if (!sys_write(line, value))
             ok = fail(err, err_size, "cannot restore", line);

@@ -85,6 +85,23 @@ no undo
 is /etc/victim safe
 is $CPU/policy0/scaling_governor powersave
 
+# Files that list every choice and mark the current one in brackets.
+empty
+put /sys/kernel/mm/transparent_hugepage/enabled "[always] madvise never"
+put /sys/module/pcie_aspm/parameters/policy "[default] performance powersave powersupersave "
+put /proc/sys/kernel/split_lock_mitigate 1
+"$BIN" settings | grep -q 'hugepages *always$' || fail "current choice not read"
+"$BIN" settings | grep -q 'allowed: default performance powersave powersupersave$' || fail "choices not read"
+no set hugepages='[always]'
+"$BIN" set hugepages=never pcie=performance splitlock=off >/dev/null
+is /sys/kernel/mm/transparent_hugepage/enabled never
+is /sys/module/pcie_aspm/parameters/policy performance
+is /proc/sys/kernel/split_lock_mitigate 0
+"$BIN" undo >/dev/null
+is /sys/kernel/mm/transparent_hugepage/enabled always
+is /sys/module/pcie_aspm/parameters/policy default
+is /proc/sys/kernel/split_lock_mitigate 1
+
 # Intel's file is inverted: no_turbo=1 means boost off.
 two_cores
 put /sys/devices/system/cpu/intel_pstate/no_turbo 0
@@ -98,17 +115,25 @@ two_cores
 H=/sys/class/hwmon
 put $H/hwmon0/name k10temp; put $H/hwmon0/temp1_label Tctl; put $H/hwmon0/temp1_input 93000; put $H/hwmon0/temp1_crit 95000
 put $H/hwmon0/temp2_input -128000
-put $H/hwmon1/name nvme; put $H/hwmon1/temp1_input 40000
+put $H/hwmon1/name nvme; put $H/hwmon1/temp1_input 40000; put $H/hwmon1/device/model "KINGSTON X   "; put $H/hwmon1/temp2_input 99000
+put $H/hwmon4/name amdgpu; put $H/hwmon4/power1_input 45000000
 put $H/hwmon2/name nvme; put $H/hwmon2/temp1_input 41000
 put $H/hwmon3/name hp; put $H/hwmon3/fan1_input 2200; put $H/hwmon3/power1_input 15500000
 put /sys/class/power_supply/BAT0/capacity 80; put /sys/class/power_supply/BAT0/status Discharging
 put /proc/pressure/memory "some avg10=30.00 avg60=25.00 avg300=1.00 total=1"
 put /proc/77/comm tuned
 "$BIN" status >"$T/out"
-for want in 'Tctl *93 °C' 'SSD 2' '2200 RPM' '15.5 W' '80 %, Discharging' '3.00 GHz' 'close to its 95' '25 % of the last minute' 'tuned is running'; do
+for want in 'Temperature *93 °C' 'KINGSTON X *40 °C' 'SSD 2 *41 °C' 'Package power *45.0 W' '2200 RPM' '15.5 W' '80 %, Discharging' '3.00 GHz' 'close to its 95' '25 % of the last minute' 'tuned is running'; do
     grep -q "$want" "$T/out" || { cat "$T/out"; fail "status is missing: $want"; }
 done
 if grep -q -- '-128' "$T/out"; then fail "unconnected sensor shown"; fi
+if grep -q '99 °C\|No case or CPU fan' "$T/out"; then fail "extra drive sensor or wrong fan note"; fi
+
+# A separate AMD card has a power cap, and its power is its own. Without fans there is a note.
+rm "$T$H/hwmon3/fan1_input"; put $H/hwmon4/power1_cap 200000000
+"$BIN" status >"$T/out"
+grep -q 'Package power' "$T/out" && fail "card power shown as CPU power"
+grep -q 'No case or CPU fan' "$T/out" || fail "no fan note"
 
 # An empty system must not crash anything.
 empty
