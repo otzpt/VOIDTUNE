@@ -23,6 +23,8 @@ public static class HardwareInfo
     /// <summary>VRAM of the primary GPU in bytes (from the registry, which avoids WMI's 4 GB cap).</summary>
     public static long GpuVramBytes { get; } = _gpus.Count > 0 ? _gpus[0].VramBytes : 0;
 
+    public const string DisplayClassKey = @"SYSTEM\CurrentControlSet\Control\Class\{4d36e968-e325-11ce-bfc1-08002be10318}";
+
     public static double TotalRamGb
     {
         get
@@ -69,8 +71,7 @@ public static class HardwareInfo
         var gpus = new List<GpuEntry>();
         try
         {
-            using var cls = Registry.LocalMachine.OpenSubKey(
-                @"SYSTEM\CurrentControlSet\Control\Class\{4d36e968-e325-11ce-bfc1-08002be10318}");
+            using var cls = Registry.LocalMachine.OpenSubKey(DisplayClassKey);
             if (cls != null)
             {
                 foreach (var sub in cls.GetSubKeyNames().Where(n => n.Length == 4 && int.TryParse(n, out _)))

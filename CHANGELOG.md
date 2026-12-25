@@ -1,5 +1,37 @@
 # Changelog
 
+## 0.8.22 - unreleased
+
+### Fixed
+- Group svchost Processes reverted to a 380000 KB threshold instead of removing the value
+- Startup repair now restores the minimum processor state and core parking ranges that the old ZENITH script locked for every power plan (min state 100-100, parking 0-0)
+- Startup repair removes the values left behind by the tweaks removed in 0.8.21, including the NVIDIA values that landed on the AMD iGPU key
+- Running a Restore reset now re-checks the tweaks it undid, so they no longer show as applied until the next launch. Tweaks that can't be read back (powercfg, netsh, PowerShell) still keep their old state
+- Two dialogs could try to open at once, and the second one failed. That could skip the list of failed tweaks or the restart question after applying, or leave an Extreme switch on without applying it. Dialogs now wait for each other
+- Closing the Extreme confirmation could flip the switch of a different tweak if the list had changed behind it
+- The DevTools process monitor could stop updating if its Live switch fired while the page was still loading
+
+### Security
+- Tweak scripts ran elevated from the user's temp folder, where another program could replace them first. They now run from a new folder that only administrators can access
+- Updates were downloaded to and installed from the temp folder. They now use a new folder that only administrators can access
+
+### Changed
+- De-prioritize Background Processes now only lowers SearchIndexer. Idle priority on sihost, ctfmon and fontdrvhost made the desktop and typing lag under load; startup repair removes those values
+
+### Removed
+- 34 tweaks with no proven benefit. Checked against the binaries, policy files and stock power plans of a Windows 11 install, and Microsoft's documentation. Startup undoes them once for anyone who had them applied
+  - Had no effect: No Power Throttling (wrong registry path), DWM Flush Rate (no DWM binary contains the value), No Thumbnail Cache (not read by Explorer), Disable Animations (only the settings dialog reads it), Prefer P-Cores (not a documented setting, no sign the kernel reads it), AMD GPU Deep Sleep Off (not in the AMD driver checked), AMD Chill Off (wrote an old control panel key)
+  - Already the default: Win32 Priority Separation, Perf Boost Mode, GPU Priority 8, Enable Write Cache, StorAHCI MSI Mode
+  - Multimedia scheduler values that only affect threads registering with MMCSS, some documented by Microsoft as unused: MMCSS Responsiveness, MMCSS Games, CPU Priority Games, MMCSS Audio, No Network Throttling
+  - Meant for driver debugging or undocumented: TDR Delay, Direct Flip, AMD ULPS Off, AMD No Energy Driver
+  - Claimed a gain without evidence: No Overlay Hooks, Fullscreen Optim Off, Disable RSC, Low-Latency UDP, AMD Boost Max, Laptop AC Performance, Disable Superfetch, Disable Cortana
+  - NTFS folklore: NTFS Optimization, No 8.3 Names, NTFS Disable Encrypt, NTFS Large MFT, Disable NTFS Journal (forces a full volume rescan)
+- Restore Visual FX, which only undid Disable Animations
+- Timer resolution from the latency report. It took points off for normal idle behaviour and recommended a tweak that no longer exists
+- DevTools checks that marked old myth values as "OPTIMIZED"
+- SysMain from the Gaming service profile
+- CPU 100% Min/Max. It wrote minimum processor state 100 into the active plan, usually Balanced, so the CPU stayed at full clocks at idle outside games. The VOIDTUNE Power Plan keeps that setting for game time. Startup repair puts Balanced back to 5% for anyone who applied it
+
 ## 0.8.21 - 2026-11-08
 
 ### Added

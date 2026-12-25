@@ -122,10 +122,9 @@ public static class UpdateService
         if (expectedHash.Length == 0)
             return (false, "Update refused: the release has no published SHA-256 digest.");
 
-        string file = Path.Combine(Path.GetTempPath(), $"VOIDTUNE_update_{info.Version}{(isMsi ? ".msi" : ".zip")}");
-
         try
         {
+            string file;
             progress?.Report("Downloading update…");
             using (var http = new HttpClient { Timeout = TimeSpan.FromMinutes(5) })
             {
@@ -133,6 +132,10 @@ public static class UpdateService
                 var bytes = await http.GetByteArrayAsync(url);
                 if (!Convert.ToHexString(SHA256.HashData(bytes)).Equals(expectedHash, StringComparison.OrdinalIgnoreCase))
                     return (false, "Update refused: the download does not match the release's SHA-256 digest.");
+
+                // Not %TEMP%: the helper script and the package run elevated after this process
+                // exits, so the normal user must not be able to replace them in between.
+                file = Path.Combine(AdminDirectory.Create("VOIDTUNE-update"), $"update{(isMsi ? ".msi" : ".zip")}");
                 await File.WriteAllBytesAsync(file, bytes);
             }
 
@@ -171,8 +174,9 @@ public static class UpdateService
         catch { /* fall back to the default Program Files path */ }
 
         int pid = Environment.ProcessId;
-        string script = Path.Combine(Path.GetTempPath(), "vt_msi_update.ps1");
-        string log = Path.Combine(Path.GetTempPath(), "vt_msi_update.log");
+        string dir = Path.GetDirectoryName(msiPath)!;
+        string script = Path.Combine(dir, "update.ps1");
+        string log = Path.Combine(dir, "update.log");
 
         string body = string.Join("\n", new[]
         {
@@ -186,13 +190,14 @@ public static class UpdateService
             // No -Verb RunAs: this script's own process already inherited VOIDTUNE.exe's
             // elevated token (requireAdministrator manifest), so msiexec runs elevated too
             // without a second UAC prompt popping up after the app has already closed.
-            $"Start-Process msiexec.exe -ArgumentList '/i \"{msiPath}\" /qn /norestart /l*v \"{log}\"' -Wait",
-            $"Remove-Item '{msiPath}' -Force",
+            $"$p = Start-Process msiexec.exe -ArgumentList '/i \"{msiPath}\" /qn /norestart /l*v \"{log}\"' -Wait -PassThru",
+            // On failure the folder stays, so the log can be read.
+            $"if ($p.ExitCode -in 0,3010) {{ Remove-Item '{dir}' -Recurse -Force }}",
             $"if (Test-Path '{exe}') {{ Start-Process '{exe}' }}",
         });
         File.WriteAllText(script, body);
 
-        Process.Start(new ProcessStartInfo("powershell.exe",
+        Process.Start(new ProcessStartInfo(CommandRunner.PowerShellPath,
             $"-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File \"{script}\"")
         { UseShellExecute = true });
     }
@@ -203,7 +208,8 @@ public static class UpdateService
         string appDir = AppContext.BaseDirectory.TrimEnd('\\');
         string exe = Path.Combine(appDir, "VOIDTUNE.exe");
         int pid = Environment.ProcessId;
-        string script = Path.Combine(Path.GetTempPath(), "vt_portable_update.ps1");
+        string dir = Path.GetDirectoryName(zipPath)!;
+        string script = Path.Combine(dir, "update.ps1");
 
         string body = string.Join("\n", new[]
         {
@@ -214,17 +220,17 @@ public static class UpdateService
             // (75 * 400ms) is generous for a clean exit and still finite either way.
             $"$vtWaited = 0; while ((Get-Process -Id {pid} -EA SilentlyContinue) -and $vtWaited -lt 30000) {{ Start-Sleep -Milliseconds 400; $vtWaited += 400 }}",
             "Start-Sleep -Seconds 1",
-            "$tmp = Join-Path $env:TEMP ('vt_unzip_' + [guid]::NewGuid().ToString('N'))",
+            $"$tmp = '{Path.Combine(dir, "files")}'",
             $"Expand-Archive -Path '{zipPath}' -DestinationPath $tmp -Force",
             // copy extracted tree over the app folder (handles an optional top-level folder)
             "$src = if ((Get-ChildItem $tmp -File).Count -eq 0 -and (Get-ChildItem $tmp -Directory).Count -eq 1) { (Get-ChildItem $tmp -Directory)[0].FullName } else { $tmp }",
             $"Copy-Item -Path (Join-Path $src '*') -Destination '{appDir}' -Recurse -Force",
-            $"Remove-Item '{zipPath}' -Force; Remove-Item $tmp -Recurse -Force",
+            $"Remove-Item '{dir}' -Recurse -Force",
             $"Start-Process '{exe}'",
         });
         File.WriteAllText(script, body);
 
-        Process.Start(new ProcessStartInfo("powershell.exe",
+        Process.Start(new ProcessStartInfo(CommandRunner.PowerShellPath,
             $"-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File \"{script}\"")
         { UseShellExecute = true });
     }

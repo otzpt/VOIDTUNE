@@ -63,7 +63,7 @@ public static class ApplyFailureDialog
             XamlRoot = root,
         };
 
-        var result = await dlg.ShowAsync();
+        var result = await dlg.ShowQueuedAsync();
         if (result == ContentDialogResult.Primary)
         {
             OpenUrl(Services.ApplyLogService.BuildGitHubIssueUrl(failures, logPath));

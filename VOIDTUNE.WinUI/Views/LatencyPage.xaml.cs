@@ -17,7 +17,7 @@ public sealed partial class LatencyPage : Page
         BusyBar.Visibility = Visibility.Visible;
         StatusBar.IsOpen = true;
         StatusBar.Severity = InfoBarSeverity.Informational;
-        StatusBar.Message = "Running latency probes (timer, disk, memory, network)…";
+        StatusBar.Message = "Running latency probes (disk, memory, network)…";
 
         var rep = await LatencyService.RunAsync();
 
