@@ -17,6 +17,7 @@ static const char style[] =
     "  { background: #6d35d9; border-color: #6d35d9; color: #ffffff; }"
     "switch > slider { background: #ffffff; }"
     "button.suggested-action:hover { background: #7d47e6; }"
+    "button.suggested-action:disabled { background: #26262d; border-color: #34343d; color: #9a9aa6; }"
     "*:focus-visible { outline-color: #a974ff; }"
 
     ".card { background: #1c1c21; border-radius: 12px; padding: 18px; }"
