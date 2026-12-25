@@ -22,7 +22,6 @@ public sealed partial class TweaksPage : Page
         ("CPU",        "CPU",              "\uE950", "#A78BFA"),
         ("GPU",        "GPU",              "\uF211", "#B095F4"),
         ("RAM",        "Memory",           "\uEEA0", "#38BDF8"),
-        ("Latency",    "Latency",          "\uE9D9", "#F59E0B"),
         ("Network",    "Network",          "\uE839", "#22D3EE"),
         ("Power",      "Power",            "\uE945", "#FBBF24"),
         ("Storage",    "Storage",          "\uE74E", "#34D399"),

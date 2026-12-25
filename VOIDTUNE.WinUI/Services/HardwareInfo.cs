@@ -25,13 +25,6 @@ public static class HardwareInfo
 
     public const string DisplayClassKey = @"SYSTEM\CurrentControlSet\Control\Class\{4d36e968-e325-11ce-bfc1-08002be10318}";
 
-    /// <summary>
-    /// Full path of the primary GPU's display-class key (HKLM\...\{4d36e968...}\0001), or "" when
-    /// no adapter was found. The index is not fixed: with an iGPU plus a discrete card, \0000 is
-    /// often the iGPU, so driver tweaks must use this key instead of a hard-coded \0000.
-    /// </summary>
-    public static string GpuClassKey { get; } = _gpus.Count > 0 ? $@"HKLM\{DisplayClassKey}\{_gpus[0].SubKey}" : "";
-
     public static double TotalRamGb
     {
         get
@@ -69,7 +62,7 @@ public static class HardwareInfo
         return "Unknown";
     }
 
-    private sealed record GpuEntry(string Name, long VramBytes, int Rank, string SubKey);
+    private sealed record GpuEntry(string Name, long VramBytes, int Rank);
 
     // Enumerate display adapters; sort discrete-first, then by VRAM. The registry
     // qwMemorySize avoids WMI's 4 GB AdapterRAM cap on big cards.
@@ -89,7 +82,7 @@ public static class HardwareInfo
                         if (k?.GetValue("DriverDesc") is not string descRaw) continue;
                         string desc = descRaw.Trim();
                         if (desc.Length == 0 || gpus.Any(g => g.Name == desc)) continue;
-                        gpus.Add(new GpuEntry(desc, ReadVram(k), Rank(desc), sub));
+                        gpus.Add(new GpuEntry(desc, ReadVram(k), Rank(desc)));
                     }
                     catch { /* ignore */ }
                 }

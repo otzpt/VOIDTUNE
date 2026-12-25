@@ -53,7 +53,79 @@ public static class RecallRepairService
         (RegistryHive.LocalMachine, HardwareInfo.DisplayClassKey + @"\0000", "DisablePowerGating", 1),                      // nx6
     };
 
-    public static Task RunAsync() => Task.Run(() =>
+    // Stock Balanced uses 60 on AC. The old revert wrote 50.
+    private const string BalancedBoostPolicy =
+        "powercfg -setacvalueindex " + BalancedGuid + " SUB_PROCESSOR PERFBOOSTPOL 60 && powercfg -setactive scheme_current";
+
+    /// <summary>
+    /// Commands that restore stock values for tweaks removed in 0.8.22, run once for each one still
+    /// recorded as applied. cpu4 and gpu2 are absent because they wrote the stock value. The agx
+    /// entries target \0000 because every released version wrote there.
+    /// </summary>
+    internal static readonly (string Id, string RevertCmd)[] RemovedTweakReverts =
+    {
+        ("cpu2", @"reg add ""HKLM\SYSTEM\CurrentControlSet\Control\PriorityControl"" /v Win32PrioritySeparation /t REG_DWORD /d 2 /f"),
+        ("cpu7", @"reg delete ""HKLM\SOFTWARE\Policies\Microsoft\Power\PowerThrottling"" /v PowerThrottlingOff /f"),
+        ("cpu11", @"reg add ""HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Multimedia\SystemProfile"" /v SystemResponsiveness /t REG_DWORD /d 20 /f"),
+        ("hy1", @"reg delete ""HKLM\SYSTEM\CurrentControlSet\Control\Session Manager\Kernel"" /v HeteroPolicy /f"),
+        ("ax2", BalancedBoostPolicy),
+        ("lx1", BalancedBoostPolicy),
+        ("gpu3", @"reg delete ""HKLM\SYSTEM\CurrentControlSet\Control\GraphicsDrivers"" /v TdrDelay /f"),
+        ("gpu4", @"reg delete ""HKLM\SYSTEM\CurrentControlSet\Control\GraphicsDrivers"" /v ForceDirectFlip /f"),
+        ("agx1", @"reg delete ""HKLM\" + HardwareInfo.DisplayClassKey + @"\0000"" /v PP_SclkDeepSleepDisable /f"),
+        ("agx2", @"reg delete ""HKCU\Software\ATI\ACE\Settings\ADL\CWDDEPM"" /v ChillEnabled /f"),
+        ("agx3", @"reg add ""HKLM\" + HardwareInfo.DisplayClassKey + @"\0000"" /v EnableUlps /t REG_DWORD /d 1 /f"),
+        ("agx4", @"reg add ""HKLM\" + HardwareInfo.DisplayClassKey + @"\0000"" /v DisableDrmdmaPowerGating /t REG_DWORD /d 0 /f"),
+        ("net5", @"reg add ""HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Multimedia\SystemProfile"" /v NetworkThrottlingIndex /t REG_DWORD /d 10 /f"),
+        ("net12", "netsh int tcp set global rsc=enabled"),
+        ("net13", "netsh int udp set global uro=enabled"),
+        ("deb3", @"reg delete ""HKLM\SOFTWARE\Policies\Microsoft\Windows\Windows Search"" /v AllowCortana /f"),
+        ("deb5", @"reg add ""HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\VisualEffects"" /v VisualFXSetting /t REG_DWORD /d 0 /f"),
+        ("deb7", "sc config SysMain start= auto & sc start SysMain & exit /b 0"),
+        ("deb12", @"reg delete ""HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced"" /v DisableThumbnailCache /f"),
+        ("lat2", "fsutil behavior set memoryusage 1 && fsutil behavior set disablelastaccess 2"),
+        ("lat5", "fsutil behavior set disable8dot3 2"),
+        ("gm2", @"reg add ""HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Multimedia\SystemProfile\Tasks\Games"" /v ""Scheduling Category"" /t REG_SZ /d Medium /f"),
+        ("gm3", @"reg delete ""HKCU\System\GameConfigStore"" /v GameDVR_FSEBehavior /f"),
+        ("gm4", @"reg delete ""HKCU\System\GameConfigStore"" /v GameDVR_DXGIHonorFSEWindowsCompatible /f 2>nul & reg delete ""HKCU\System\GameConfigStore"" /v GameDVR_FSEBehaviorMode /f 2>nul & exit /b 0"),
+        ("gm5", @"reg delete ""HKCU\Software\Microsoft\Windows\DWM"" /v Flush /f"),
+        ("gm6", @"reg add ""HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Multimedia\SystemProfile\Tasks\Games"" /v Priority /t REG_DWORD /d 2 /f && reg add ""HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Multimedia\SystemProfile\Tasks\Games"" /v ""SFIO Priority"" /t REG_SZ /d Normal /f"),
+        ("stor1", @"PS:Get-ChildItem 'HKLM:\SYSTEM\CurrentControlSet\Enum\PCI' -EA SilentlyContinue | Get-ChildItem -EA SilentlyContinue | ForEach-Object { $p=Get-ItemProperty $_.PSPath -EA SilentlyContinue; if($p.Class -match 'SCSIAdapter|HDC'){ $msi=Join-Path $_.PSPath 'Device Parameters\Interrupt Management\MessageSignaledInterruptProperties'; $s = (Get-ItemProperty $msi -EA SilentlyContinue).VoidtunePrevMSI; if ($null -ne $s) { if ($s -eq 2) { Remove-ItemProperty $msi -Name MSISupported -EA SilentlyContinue } else { Set-ItemProperty $msi MSISupported $s -EA SilentlyContinue }; Remove-ItemProperty $msi -Name VoidtunePrevMSI -EA SilentlyContinue } } }"),
+        ("stor2", @"PS:Get-WmiObject Win32_DiskDrive -EA SilentlyContinue | ForEach-Object { $id=$_.PNPDeviceID; $k=""HKLM:\SYSTEM\CurrentControlSet\Enum\$id\Device Parameters\Disk""; $s = (Get-ItemProperty $k -EA SilentlyContinue).VoidtunePrevWriteCache; if ($null -ne $s) { if ($s -eq 2) { Remove-ItemProperty $k -Name UserWriteCacheSetting -EA SilentlyContinue } else { Set-ItemProperty $k UserWriteCacheSetting $s -EA SilentlyContinue }; Remove-ItemProperty $k -Name VoidtunePrevWriteCache -EA SilentlyContinue } }"),
+        ("stor4", "fsutil behavior set disableencryption 0"),
+        ("stor5", "fsutil behavior set mftzone 1"),
+        ("stor6", "fsutil usn createjournal m=0x2000000 a=0x800000 C:"),
+        ("aud2", @"reg add ""HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Multimedia\SystemProfile\Tasks\Audio"" /v ""Scheduling Category"" /t REG_SZ /d Medium /f && reg add ""HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Multimedia\SystemProfile\Tasks\Audio"" /v ""SFIO Priority"" /t REG_SZ /d Normal /f"),
+    };
+
+    /// <param name="exec">Runs a command and returns whether it succeeded.</param>
+    public static async Task RunAsync(Func<string, Task<bool>> exec)
+    {
+        await Task.Run(RepairKnownDamage);
+        await RevertRemovedTweaks(AppSettingsStore.AppliedTweaks.ToHashSet(), exec);
+    }
+
+    // SIMPLIFICATION: one attempt per tweak. The engine drops unknown IDs from the applied list right
+    // after this, so a failed command is reported but not retried. Persist failed IDs if that matters.
+    internal static async Task RevertRemovedTweaks(IReadOnlySet<string> applied, Func<string, Task<bool>> exec)
+    {
+        int reverted = 0;
+        var failed = new List<string>();
+        foreach (var (id, cmd) in RemovedTweakReverts)
+        {
+            if (!applied.Contains(id)) continue;
+            bool ok;
+            try { ok = await exec(cmd); } catch { ok = false; }
+            if (ok) reverted++; else failed.Add(id);
+        }
+        if (reverted > 0)
+            RepairsDone.Add($"Undid {reverted} tweak(s) that were removed from VOIDTUNE because they had no proven benefit. " +
+                            "Restart to finish.");
+        if (failed.Count > 0)
+            RepairsDone.Add($"Could not undo these removed tweaks: {string.Join(", ", failed)}.");
+    }
+
+    private static void RepairKnownDamage()
     {
         RepairTurboClamp();
         RepairHungAppAutoKill();
@@ -61,7 +133,7 @@ public static class RecallRepairService
         RepairRemovedTweakLeftovers();
         RepairShellPriorities();
         RepairPinnedBalancedMinState();
-    });
+    }
 
     /// <summary>
     /// ix1/ix3 (removed 0.8.18) wrote ValueMax=0 / ValueMin=100 onto the machine-wide

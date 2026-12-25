@@ -24,15 +24,14 @@ public static class RebootPrompt
         body.Children.Add(new TextBlock
         {
             TextWrapping = TextWrapping.Wrap,
-            Text = count + "only take full effect after a restart — timers, GPU scheduling, " +
+            Text = count + "only take effect after a restart, such as GPU scheduling, " +
                    "MSI mode and kernel settings.",
         });
         body.Children.Add(new TextBlock
         {
             TextWrapping = TextWrapping.Wrap,
             Opacity = 0.75,
-            Text = "Rebooting later can cause audio pops, lag spikes and small FPS drops until you do, " +
-                   "because the system is running half-applied.",
+            Text = "Until you restart, Windows keeps using the old settings for these.",
         });
 
         var dlg = new ContentDialog

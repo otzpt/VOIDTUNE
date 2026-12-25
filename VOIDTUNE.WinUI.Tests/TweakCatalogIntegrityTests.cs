@@ -23,7 +23,7 @@ public class TweakCatalogIntegrityTests
     {
         "ram3",  // Clear Temp & DNS
         "stor3", // TRIM All SSDs
-        "rst1", "rst2", "rst3", "rst4", "rst5", "rst6", "rst7", // Restore category
+        "rst1", "rst2", "rst3", "rst5", "rst6", "rst7", // Restore category
     };
 
     private static IReadOnlyList<Tweak> All => TweakCatalog.All;

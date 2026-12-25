@@ -16,11 +16,8 @@ public class RecallRepairTests
     public void No_tweak_hard_codes_a_display_adapter_index()
     {
         // \0000 is whichever adapter enumerated first, often the iGPU on a machine with a discrete card.
-        var adapterKey = new Regex(@"HKLM\\SYSTEM\\CurrentControlSet\\Control\\Class\\\{4d36e968-e325-11ce-bfc1-08002be10318\}\\\d{4}", RegexOptions.IgnoreCase);
-        var bad = TweakCatalog.All
-            .Where(t => adapterKey.Matches(Commands(t)).Any(m => !m.Value.Equals(HardwareInfo.GpuClassKey, System.StringComparison.OrdinalIgnoreCase)))
-            .Select(t => t.Id).ToList();
-        Assert.True(bad.Count == 0, $"Tweaks writing to a fixed display adapter index: {string.Join(", ", bad)}. Use HardwareInfo.GpuClassKey.");
+        var adapterKey = new Regex(@"\{4d36e968-e325-11ce-bfc1-08002be10318\}\\\d{4}", RegexOptions.IgnoreCase);
+        Assert.DoesNotContain(TweakCatalog.All, t => adapterKey.IsMatch(Commands(t)));
     }
 
     [Fact]
@@ -48,6 +45,33 @@ public class RecallRepairTests
     [Fact]
     public void Removed_tweaks_are_gone_from_the_catalog()
     {
-        Assert.DoesNotContain(TweakCatalog.All, t => t.Id == "pow7");
+        // A removed ID that comes back would be reverted on every launch.
+        var removed = RecallRepairService.RemovedTweakReverts.Select(r => r.Id).Concat(new[] { "pow7", "cpu4", "gpu2" }).ToHashSet();
+        // Read the source: hardware-gated tweaks are missing from TweakCatalog.All on most machines.
+        var ids = Regex.Matches(File.ReadAllText(CatalogSource()), @"\bId=""(\w+)""").Select(m => m.Groups[1].Value).ToList();
+        Assert.NotEmpty(ids);
+        Assert.Empty(ids.Where(removed.Contains));
     }
+
+    [Fact]
+    public async Task Only_removed_tweaks_recorded_as_applied_are_reverted()
+    {
+        var ran = new List<string>();
+        await RecallRepairService.RevertRemovedTweaks(new HashSet<string> { "gm5", "net12", "gm1" },
+            cmd => { ran.Add(cmd); return Task.FromResult(true); });
+        var expected = RecallRepairService.RemovedTweakReverts.Where(r => r.Id is "gm5" or "net12").Select(r => r.RevertCmd);
+        Assert.Equal(expected, ran);
+    }
+
+    [Fact]
+    public async Task A_failed_revert_does_not_stop_the_others()
+    {
+        int calls = 0;
+        await RecallRepairService.RevertRemovedTweaks(new HashSet<string> { "gm5", "net12" },
+            _ => ++calls == 1 ? throw new InvalidOperationException() : Task.FromResult(true));
+        Assert.Equal(2, calls);
+    }
+
+    private static string CatalogSource([System.Runtime.CompilerServices.CallerFilePath] string here = "") =>
+        Path.Combine(Path.GetDirectoryName(here)!, "..", "VOIDTUNE.WinUI", "Services", "TweakCatalog.cs");
 }

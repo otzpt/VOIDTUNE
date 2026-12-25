@@ -22,8 +22,8 @@ VOIDTUNE began as a PowerShell + WPF tool and was rewritten from scratch as a na
 
 ## Features
 
-- About 150 reversible tweaks across CPU, GPU, RAM, network, power, latency, and background processes, tiered SAFE / EXTREME
-- Architecture-specific tweaks gated on detected hardware (Intel/AMD CPU, CPU generation, NVIDIA/AMD GPU, laptop vs desktop)
+- About 115 reversible tweaks for debloating, privacy, power, GPU, network and background processes, tiered SAFE / EXTREME
+- Architecture-specific tweaks gated on detected hardware (CPU generation, NVIDIA GPU, laptop vs desktop)
 - Registry backup before bulk applies, individual revert, and one-click reset to Windows defaults
 - Service manager with Gaming/Normal profiles
 - Process monitor ranked by CPU and memory impact (Developer Mode)

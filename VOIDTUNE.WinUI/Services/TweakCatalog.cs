@@ -36,7 +36,6 @@ public static class TweakCatalog
     private static IEnumerable<Tweak> ArchTweaks()
     {
         var arch = new List<Tweak>();
-        string cpu = HardwareInfo.CpuVendor;
         string gpu = HardwareInfo.GpuVendor;
 
         // ix1 "Intel Speed Shift EPP" and ix3 "Intel No SpeedStep" were REMOVED in 0.8.18 —
@@ -47,44 +46,16 @@ public static class TweakCatalog
         // an i7-8750H (Balanced only recovered half the lost FPS until this override was
         // deleted). rst7 below removes the stale overrides for anyone who ever applied them.
         // Proper boost/EPP handling now lives in the VOIDTUNE Power Plan (pow10).
-        if (cpu == "AMD")
-        {
-            arch.Add(new() { Id="ax2", Category="CPU", Tier=TweakTier.Extreme, Name="AMD Boost Max", Description="[AMD] Maximum precision boost via power plan.",
-                ApplyCmd="powercfg -setacvalueindex scheme_current sub_processor PERFBOOSTPOL 100 && powercfg -setactive scheme_current", RevertCmd="powercfg -setacvalueindex scheme_current sub_processor PERFBOOSTPOL 50 && powercfg -setactive scheme_current" });
-        }
         if (gpu == "NVIDIA")
         {
             arch.Add(new() { Id="nx2", Category="GPU", Tier=TweakTier.Safe, Name="NVIDIA No Telemetry", Description="[NVIDIA] Disable NVIDIA telemetry service and reporting.",
                 ApplyCmd=@"sc config NvTelemetryContainer start= disabled & sc stop NvTelemetryContainer & reg add ""HKLM\SOFTWARE\NVIDIA Corporation\NvControlPanel2\Client"" /v OptInOrOutPreference /t REG_DWORD /d 0 /f & exit /b 0", RevertCmd=@"sc config NvTelemetryContainer start= auto & reg delete ""HKLM\SOFTWARE\NVIDIA Corporation\NvControlPanel2\Client"" /v OptInOrOutPreference /f 2>nul & exit /b 0" });
         }
-        // Driver values go to the primary GPU's own class key. A hard-coded \0000 hit the wrong
-        // adapter on iGPU + dGPU machines (on a Ryzen 7600X + RTX 2080 SUPER, \0000 is the Radeon iGPU).
-        string gk = HardwareInfo.GpuClassKey;
-        if (gpu == "AMD" && gk.Length > 0)
-        {
-            if (!HardwareInfo.IsLaptop)
-            {
-                // Desktop-only — same reasoning as nx1 above: disabling the GPU core's deep-sleep
-                // state removes its thermal recovery window, which backfires on a laptop's shared
-                // CPU/GPU thermal budget.
-                arch.Add(new() { Id="agx1", Category="GPU", Tier=TweakTier.Safe, Name="AMD GPU Deep Sleep Off", Description="[DESKTOP] Disable GPU core deep sleep for lower latency. Desktop-only — on a laptop this removes the GPU's thermal recovery window and causes worse throttling under sustained load.",
-                    ApplyCmd=$@"reg add ""{gk}"" /v PP_SclkDeepSleepDisable /t REG_DWORD /d 1 /f", RevertCmd=$@"reg add ""{gk}"" /v PP_SclkDeepSleepDisable /t REG_DWORD /d 0 /f" });
-            }
-            arch.Add(new() { Id="agx2", Category="GPU", Tier=TweakTier.Safe, Name="AMD Chill Off", Description="[AMD GPU] Disable Radeon Chill frame limiter.",
-                ApplyCmd=@"reg add ""HKCU\Software\ATI\ACE\Settings\ADL\CWDDEPM"" /v ChillEnabled /t REG_DWORD /d 0 /f", RevertCmd=@"reg add ""HKCU\Software\ATI\ACE\Settings\ADL\CWDDEPM"" /v ChillEnabled /t REG_DWORD /d 1 /f" });
-            arch.Add(new() { Id="agx3", Category="GPU", Tier=TweakTier.Extreme, Name="AMD ULPS Off", Description="[AMD GPU] Disable Ultra Low Power State, reduces stutter.",
-                ApplyCmd=$@"reg add ""{gk}"" /v EnableUlps /t REG_DWORD /d 0 /f", RevertCmd=$@"reg add ""{gk}"" /v EnableUlps /t REG_DWORD /d 1 /f" });
-            arch.Add(new() { Id="agx4", Category="GPU", Tier=TweakTier.Extreme, Name="AMD No Energy Driver", Description="[AMD GPU] Disable energy driver power management.",
-                ApplyCmd=$@"reg add ""{gk}"" /v DisableDrmdmaPowerGating /t REG_DWORD /d 1 /f", RevertCmd=$@"reg add ""{gk}"" /v DisableDrmdmaPowerGating /t REG_DWORD /d 0 /f" });
-        }
         // Dual-CCD X3D parts need Balanced-plan core parking; Raptor Lake desktop chips are exposed
         // to Vmin shift under pinned clocks. Both take the Balanced-based plan, like laptops do.
         if (HardwareInfo.IsLaptop || HardwareInfo.Cpu.PrefersBalancedPlan)
         {
-            if (HardwareInfo.IsLaptop) arch.Add(new() { Id="lx1", Category="Power", Tier=TweakTier.Safe, Name="Laptop AC Performance", Description="[LAPTOP] Maximum performance on AC power.",
-                ApplyCmd="powercfg -setacvalueindex scheme_current sub_processor PERFBOOSTPOL 100 && powercfg -setactive scheme_current", RevertCmd="powercfg -setacvalueindex scheme_current sub_processor PERFBOOSTPOL 50 && powercfg -setactive scheme_current" });
-
-            // VOIDTUNE Power Plan — laptop profile. Built from real evidence, not folklore:
+            // VOIDTUNE Power Plan — laptop profile. Basis (one machine):
             // a field test on an i7-8750H Legion showed Balanced BEAT a max-performance plan by
             // ~100 FPS (thermal headroom > pinned clocks on cooling-limited hardware), so the
             // laptop plan starts from a BALANCED duplicate and adds only the settings that
@@ -96,7 +67,7 @@ public static class TweakCatalog
             // (min processor state, boost mode, EPP) are deliberately LEFT AT BALANCED DEFAULTS.
             // The plan is detected by the name we set ourselves, so it's locale-independent and
             // never duplicated on re-apply (the pow3 lesson).
-            arch.Add(new() { Id="pow10", Category="Power", Tier=TweakTier.Safe, Name="VOIDTUNE Power Plan", Description="[BALANCED BASE] Create + activate the VOIDTUNE plan: Balanced's proven thermal behavior (a real laptop gained ~100 FPS going back to Balanced from max-performance) plus the latency fixes that don't generate heat — core parking off, USB selective suspend off, PCIe link power off. AC-only; battery behavior untouched.",
+            arch.Add(new() { Id="pow10", Category="Power", Tier=TweakTier.Safe, Name="VOIDTUNE Power Plan", Description="[BALANCED BASE] Create + activate the VOIDTUNE plan: a copy of Balanced with core parking, USB selective suspend and PCIe link power saving off. Applies on AC power only.",
                 ApplyCmd=@"PS:$ErrorActionPreference='SilentlyContinue'; $list=(powercfg -list | Out-String); $m=[regex]::Match($list,'([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})[^\r\n]*\(VOIDTUNE Performance\)'); if($m.Success){$g=$m.Groups[1].Value}else{ $o=(powercfg -duplicatescheme 381b4222-f694-41f0-9685-ff5bb260df2e | Out-String); $g=[regex]::Match($o,'[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}').Value; if($g){ powercfg -changename $g 'VOIDTUNE Performance' 'Hardware-aware plan by VOIDTUNE (laptop profile: Balanced thermals + latency fixes)' | Out-Null } }; if(-not $g){exit 1}; powercfg -setacvalueindex $g SUB_PROCESSOR CPMINCORES 100 | Out-Null; powercfg -setacvalueindex $g 2a737441-1930-4402-8d77-b2bebba308a3 48e6b7a6-50f5-4782-a5d4-53bb8f07e226 0 | Out-Null; powercfg -setacvalueindex $g SUB_PCIEXPRESS ASPM 0 | Out-Null; powercfg -setactive $g; exit 0",
                 RevertCmd=@"PS:$ErrorActionPreference='SilentlyContinue'; powercfg -setactive 381b4222-f694-41f0-9685-ff5bb260df2e | Out-Null; $list=(powercfg -list | Out-String); $m=[regex]::Match($list,'([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})[^\r\n]*\(VOIDTUNE Performance\)'); if($m.Success){ powercfg -delete $m.Groups[1].Value | Out-Null }; exit 0" });
         }
@@ -107,41 +78,17 @@ public static class TweakCatalog
             // even outside games (measured: ~108% of base clock on a 7600X while 60-75% idle).
             // pow10 already sets min state 100 on its own plan, which the game-time switch only
             // activates while a game runs. RecallRepairService resets Balanced for pow7 users.
-            arch.Add(new() { Id="cpu4", Category="CPU", Tier=TweakTier.Safe, Name="Perf Boost Mode", Description="[DESKTOP] Aggressive processor turbo boost. Desktop-only — \"Aggressive\" mode ramps to turbo clocks faster/more readily under any load, which brings a laptop to its thermal limit sooner under sustained gaming than the default \"Enabled\" boost mode.",
-                ApplyCmd="powercfg -setacvalueindex scheme_current sub_processor PERFBOOSTMODE 2 && powercfg -setactive scheme_current", RevertCmd="powercfg -setacvalueindex scheme_current sub_processor PERFBOOSTMODE 1 && powercfg -setactive scheme_current" });
-
             // VOIDTUNE Power Plan — desktop profile. Duplicates Ultimate Performance (which
-            // already ships min-state 100 / parking off) and layers the settings with the
-            // strongest evidence from Microsoft's own power-tuning docs + community plans
-            // (Bitsum, Calypto, WinUtil): boost mode Aggressive, EPP 0 (the lever modern
+            // already ships min-state 100 / parking off) and sets these explicitly: boost mode Aggressive, EPP 0 (the lever modern
             // Speed-Shift/HWP silicon actually respects — no alias, hence the raw GUID),
             // parking off explicitly (best-effort: the write fails where the CPMINCORES definition
             // was clamped to 0-0, which ZENITH.bat did and stock Windows does not; RecallRepairService
             // restores the range), USB selective suspend + PCIe ASPM off. IDLEDISABLE is
-            // deliberately NOT here: community consensus is it adds ~30W idle heat, degrades
-            // frame pacing, and its only defensible use is benchmark runs on serious cooling.
+            // deliberately NOT here: it stops the CPU idling at all.
             // Locale-safe: detected/deduped by the name we set ourselves (the pow3 lesson).
-            arch.Add(new() { Id="pow10", Category="Power", Tier=TweakTier.Safe, Name="VOIDTUNE Power Plan", Description="[DESKTOP] Create + activate the VOIDTUNE plan: Ultimate Performance base with Aggressive boost, max energy-performance preference, core parking off, USB selective suspend off, and PCIe link power off — every setting evidence-backed (Microsoft power-tuning docs, Bitsum, Calypto), and none of the folklore ones that hurt frame pacing (C-state/idle disable is deliberately excluded).",
+            arch.Add(new() { Id="pow10", Category="Power", Tier=TweakTier.Safe, Name="VOIDTUNE Power Plan", Description="[DESKTOP] Create + activate the VOIDTUNE plan: a copy of Ultimate Performance with core parking, USB selective suspend and PCIe link power saving off. Keeps clocks high at idle, so pair it with Game-Time Power Plan.",
                 ApplyCmd=@"PS:$ErrorActionPreference='SilentlyContinue'; $list=(powercfg -list | Out-String); $m=[regex]::Match($list,'([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})[^\r\n]*\(VOIDTUNE Performance\)'); if($m.Success){$g=$m.Groups[1].Value}else{ $o=(powercfg -duplicatescheme e9a42b02-d5df-448d-aa00-03f14749eb61 | Out-String); $g=[regex]::Match($o,'[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}').Value; if($g){ powercfg -changename $g 'VOIDTUNE Performance' 'Hardware-aware plan by VOIDTUNE (desktop profile: Ultimate base + evidence-backed latency settings)' | Out-Null } }; if(-not $g){exit 1}; powercfg -setacvalueindex $g SUB_PROCESSOR PERFBOOSTMODE 2 | Out-Null; powercfg -setacvalueindex $g SUB_PROCESSOR 36687f9e-e3a5-4dbf-b1dc-15eb381c6863 0 | Out-Null; powercfg -setacvalueindex $g SUB_PROCESSOR CPMINCORES 100 | Out-Null; powercfg -setacvalueindex $g SUB_PROCESSOR PROCTHROTTLEMIN 100 | Out-Null; powercfg -setacvalueindex $g 2a737441-1930-4402-8d77-b2bebba308a3 48e6b7a6-50f5-4782-a5d4-53bb8f07e226 0 | Out-Null; powercfg -setacvalueindex $g SUB_PCIEXPRESS ASPM 0 | Out-Null; powercfg -setactive $g; exit 0",
                 RevertCmd=@"PS:$ErrorActionPreference='SilentlyContinue'; powercfg -setactive 381b4222-f694-41f0-9685-ff5bb260df2e | Out-Null; $list=(powercfg -list | Out-String); $m=[regex]::Match($list,'([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})[^\r\n]*\(VOIDTUNE Performance\)'); if($m.Success){ powercfg -delete $m.Groups[1].Value | Out-Null }; exit 0" });
-        }
-
-        // RAM-gated: caching tweaks that only help (and are only safe) with plenty of memory.
-        double ram = 0;
-        try { ram = HardwareInfo.TotalRamGb; } catch { /* leave 0 → skip */ }
-        if (ram >= 16)
-        {
-        }
-        if (ram >= 32)
-        {
-        }
-
-        // Hybrid-CPU-gated: only meaningful when P-cores and E-cores coexist.
-        if (VoidSchedulerService.IsHybridCpu)
-        {
-            arch.Add(new() { Id="hy1", NeedsReboot=true, Category="Game", Tier=TweakTier.Safe, Name="Prefer P-Cores for Foreground", Description="[HYBRID CPU] Bias the scheduler toward the performance cores for the app you're using. Pairs with Auto Game Boost.",
-                ApplyCmd=@"reg add ""HKLM\SYSTEM\CurrentControlSet\Control\Session Manager\Kernel"" /v HeteroPolicy /t REG_DWORD /d 4 /f",
-                RevertCmd=@"reg delete ""HKLM\SYSTEM\CurrentControlSet\Control\Session Manager\Kernel"" /v HeteroPolicy /f & exit /b 0" });
         }
 
         return arch;
@@ -150,23 +97,9 @@ public static class TweakCatalog
     // ── Baseline catalog (hardware-independent) ──────────────────────────────
     private static readonly Tweak[] Baseline =
     {
-        // ── CPU ──────────────────────────────────────────────────────────────
-        new() { Id="cpu2", Category="CPU", Tier=TweakTier.Safe, Name="Win32 Priority Separation", Description="Foreground apps get the largest CPU time slices.",
-            ApplyCmd=@"reg add ""HKLM\SYSTEM\CurrentControlSet\Control\PriorityControl"" /v Win32PrioritySeparation /t REG_DWORD /d 38 /f", RevertCmd=@"reg add ""HKLM\SYSTEM\CurrentControlSet\Control\PriorityControl"" /v Win32PrioritySeparation /t REG_DWORD /d 2 /f" },
-        new() { Id="cpu7", Category="CPU", Tier=TweakTier.Extreme, Name="No Power Throttling", Description="Remove background CPU power limits.",
-            ApplyCmd=@"reg add ""HKLM\SOFTWARE\Policies\Microsoft\Power\PowerThrottling"" /v PowerThrottlingOff /t REG_DWORD /d 1 /f", RevertCmd=@"reg delete ""HKLM\SOFTWARE\Policies\Microsoft\Power\PowerThrottling"" /v PowerThrottlingOff /f" },
-        new() { Id="cpu11", Category="CPU", Tier=TweakTier.Safe, Name="MMCSS Responsiveness", Description="Reserve only 10% of CPU for background so games/audio get the rest — without fully starving the audio engine (SystemResponsiveness=0 causes pops).",
-            ApplyCmd=@"reg add ""HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Multimedia\SystemProfile"" /v SystemResponsiveness /t REG_DWORD /d 10 /f", RevertCmd=@"reg add ""HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Multimedia\SystemProfile"" /v SystemResponsiveness /t REG_DWORD /d 20 /f" },
-
         // ── GPU ──────────────────────────────────────────────────────────────
         new() { Id="gpu1", NeedsReboot=true, Category="GPU", Tier=TweakTier.Extreme, Name="HW GPU Scheduling", Description="Enable hardware-accelerated GPU scheduling (HAGS). Helps on some systems, but is a coin-flip — on others it causes stutter and alt-tab lag. Opt-in; toggle off and reboot if you get hitching.",
             ApplyCmd=@"reg add ""HKLM\SYSTEM\CurrentControlSet\Control\GraphicsDrivers"" /v HwSchMode /t REG_DWORD /d 2 /f", RevertCmd=@"reg add ""HKLM\SYSTEM\CurrentControlSet\Control\GraphicsDrivers"" /v HwSchMode /t REG_DWORD /d 1 /f" },
-        new() { Id="gpu2", Category="GPU", Tier=TweakTier.Safe, Name="GPU Priority 8", Description="Raise GPU scheduling priority for games.",
-            ApplyCmd=@"reg add ""HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Multimedia\SystemProfile\Tasks\Games"" /v ""GPU Priority"" /t REG_DWORD /d 8 /f", RevertCmd=@"reg add ""HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Multimedia\SystemProfile\Tasks\Games"" /v ""GPU Priority"" /t REG_DWORD /d 1 /f" },
-        new() { Id="gpu3", Category="GPU", Tier=TweakTier.Safe, Name="TDR Delay", Description="Raise GPU timeout delay to prevent driver-recovery crashes.",
-            ApplyCmd=@"reg add ""HKLM\SYSTEM\CurrentControlSet\Control\GraphicsDrivers"" /v TdrDelay /t REG_DWORD /d 10 /f", RevertCmd=@"reg add ""HKLM\SYSTEM\CurrentControlSet\Control\GraphicsDrivers"" /v TdrDelay /t REG_DWORD /d 2 /f" },
-        new() { Id="gpu4", Category="GPU", Tier=TweakTier.Safe, Name="Direct Flip", Description="Reduce display latency via forced direct flip.",
-            ApplyCmd=@"reg add ""HKLM\SYSTEM\CurrentControlSet\Control\GraphicsDrivers"" /v ForceDirectFlip /t REG_DWORD /d 1 /f", RevertCmd=@"reg delete ""HKLM\SYSTEM\CurrentControlSet\Control\GraphicsDrivers"" /v ForceDirectFlip /f" },
         new() { Id="gpu5", Category="GPU", Tier=TweakTier.Extreme, Name="Disable MPO", Description="Fix Multi-Plane Overlay stutter. May flicker on some GPUs.",
             ApplyCmd=@"reg add ""HKLM\SOFTWARE\Microsoft\Windows\Dwm"" /v OverlayTestMode /t REG_DWORD /d 5 /f", RevertCmd=@"reg delete ""HKLM\SOFTWARE\Microsoft\Windows\Dwm"" /v OverlayTestMode /f" },
 
@@ -174,25 +107,11 @@ public static class TweakCatalog
         new() { Id="ram3", Category="RAM", Tier=TweakTier.Safe, Name="Clear Temp & DNS", Description="Flush temp files and the DNS cache (one-shot).",
             ApplyCmd=@"del /q /f /s ""%TEMP%\*"" 2>nul & ipconfig /flushdns & exit /b 0", RevertCmd="" },
 
-        // ── Network ───────────────────────────────────────────────────────────
-        new() { Id="net5", Category="Network", Tier=TweakTier.Extreme, Name="No Network Throttling", Description="Remove the QoS network-throttling index.",
-            ApplyCmd=@"reg add ""HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Multimedia\SystemProfile"" /v NetworkThrottlingIndex /t REG_DWORD /d 4294967295 /f", RevertCmd=@"reg add ""HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Multimedia\SystemProfile"" /v NetworkThrottlingIndex /t REG_DWORD /d 10 /f" },
-        new() { Id="net12", Category="Network", Tier=TweakTier.Safe, Name="Disable RSC", Description="Disable Receive Segment Coalescing, reduces latency spikes.",
-            ApplyCmd="netsh int tcp set global rsc=disabled", RevertCmd="netsh int tcp set global rsc=enabled" },
-        new() { Id="net13", Category="Network", Tier=TweakTier.Safe, Name="Low-Latency UDP", Description="Disable UDP Receive Offload — URO coalesces incoming UDP packets for throughput, which adds a little latency. Games (UDP) want them delivered immediately, so this keeps them uncoalesced.",
-            ApplyCmd="netsh int udp set global uro=disabled", RevertCmd="netsh int udp set global uro=enabled" },
-
         // ── Debloat ───────────────────────────────────────────────────────────
         new() { Id="deb2", Category="Debloat", Tier=TweakTier.Safe, Name="Block Ads", Description="Stop ContentDeliveryManager suggested content.",
             ApplyCmd=@"reg add ""HKCU\Software\Microsoft\Windows\CurrentVersion\ContentDeliveryManager"" /v ContentDeliveryAllowed /t REG_DWORD /d 0 /f", RevertCmd=@"reg add ""HKCU\Software\Microsoft\Windows\CurrentVersion\ContentDeliveryManager"" /v ContentDeliveryAllowed /t REG_DWORD /d 1 /f" },
-        new() { Id="deb3", Category="Debloat", Tier=TweakTier.Safe, Name="Disable Cortana", Description="Remove Cortana and Bing search.",
-            ApplyCmd=@"reg add ""HKLM\SOFTWARE\Policies\Microsoft\Windows\Windows Search"" /v AllowCortana /t REG_DWORD /d 0 /f", RevertCmd=@"reg delete ""HKLM\SOFTWARE\Policies\Microsoft\Windows\Windows Search"" /v AllowCortana /f" },
         new() { Id="deb4", Category="Debloat", Tier=TweakTier.Safe, Name="Disable Game Bar", Description="Remove Xbox Game Bar capture overhead.",
             ApplyCmd=@"reg add ""HKCU\System\GameConfigStore"" /v GameDVR_Enabled /t REG_DWORD /d 0 /f", RevertCmd=@"reg add ""HKCU\System\GameConfigStore"" /v GameDVR_Enabled /t REG_DWORD /d 1 /f" },
-        new() { Id="deb5", Category="Debloat", Tier=TweakTier.Safe, Name="Disable Animations", Description="Set visual effects to best performance.",
-            ApplyCmd=@"reg add ""HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\VisualEffects"" /v VisualFXSetting /t REG_DWORD /d 2 /f", RevertCmd=@"reg add ""HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\VisualEffects"" /v VisualFXSetting /t REG_DWORD /d 0 /f" },
-        new() { Id="deb7", Category="Debloat", Tier=TweakTier.Extreme, Name="Disable Superfetch", Description="Stop the SysMain preloading service.",
-            ApplyCmd="sc config SysMain start= disabled & sc stop SysMain & exit /b 0", RevertCmd="sc config SysMain start= auto & sc start SysMain & exit /b 0" },
         new() { Id="deb8", Category="Debloat", Tier=TweakTier.Safe, Name="Disable Aero Peek", Description="Remove the hover-to-peek desktop effect.",
             ApplyCmd=@"reg add ""HKCU\Software\Microsoft\Windows\DWM"" /v EnableAeroPeek /t REG_DWORD /d 0 /f", RevertCmd=@"reg add ""HKCU\Software\Microsoft\Windows\DWM"" /v EnableAeroPeek /t REG_DWORD /d 1 /f" },
         new() { Id="deb9", Category="Debloat", Tier=TweakTier.Safe, Name="Disable Aero Shake", Description="Stop shake-to-minimize all windows.",
@@ -201,8 +120,6 @@ public static class TweakCatalog
             ApplyCmd=@"reg add ""HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced"" /v SnapAssist /t REG_DWORD /d 0 /f", RevertCmd=@"reg add ""HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced"" /v SnapAssist /t REG_DWORD /d 1 /f" },
         new() { Id="deb11", Category="Debloat", Tier=TweakTier.Safe, Name="Menu Delay = 0", Description="Instant menu open, no hover delay.",
             ApplyCmd=@"reg add ""HKCU\Control Panel\Desktop"" /v MenuShowDelay /t REG_SZ /d 0 /f", RevertCmd=@"reg add ""HKCU\Control Panel\Desktop"" /v MenuShowDelay /t REG_SZ /d 400 /f" },
-        new() { Id="deb12", Category="Debloat", Tier=TweakTier.Safe, Name="No Thumbnail Cache", Description="Skip building thumbcache.db on network/temp drives.",
-            ApplyCmd=@"reg add ""HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced"" /v DisableThumbnailCache /t REG_DWORD /d 1 /f", RevertCmd=@"reg add ""HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced"" /v DisableThumbnailCache /t REG_DWORD /d 0 /f" },
         new() { Id="deb13", Category="Debloat", Tier=TweakTier.Safe, Name="Disable Sticky Keys", Description="Turn off sticky/filter/toggle keys popups.",
             ApplyCmd=@"reg add ""HKCU\Control Panel\Accessibility\StickyKeys"" /v Flags /t REG_SZ /d 506 /f && reg add ""HKCU\Control Panel\Accessibility\ToggleKeys"" /v Flags /t REG_SZ /d 58 /f && reg add ""HKCU\Control Panel\Accessibility\Keyboard Response"" /v Flags /t REG_SZ /d 122 /f", RevertCmd=@"reg add ""HKCU\Control Panel\Accessibility\StickyKeys"" /v Flags /t REG_SZ /d 510 /f & reg add ""HKCU\Control Panel\Accessibility\ToggleKeys"" /v Flags /t REG_SZ /d 62 /f & reg add ""HKCU\Control Panel\Accessibility\Keyboard Response"" /v Flags /t REG_SZ /d 126 /f" },
         new() { Id="deb14", Category="Debloat", Tier=TweakTier.Safe, Name="Disable Startup Sound", Description="Mute the Windows boot/logon sound.",
@@ -302,7 +219,7 @@ public static class TweakCatalog
             ApplyCmd=@"schtasks /Change /TN ""GoogleUpdateTaskMachineCore"" /Disable 2>nul & schtasks /Change /TN ""GoogleUpdateTaskMachineUA"" /Disable 2>nul & schtasks /Change /TN ""MicrosoftEdgeUpdateTaskMachineCore"" /Disable 2>nul & schtasks /Change /TN ""MicrosoftEdgeUpdateTaskMachineUA"" /Disable 2>nul & exit /b 0", RevertCmd=@"schtasks /Change /TN ""GoogleUpdateTaskMachineCore"" /Enable 2>nul & schtasks /Change /TN ""GoogleUpdateTaskMachineUA"" /Enable 2>nul & schtasks /Change /TN ""MicrosoftEdgeUpdateTaskMachineCore"" /Enable 2>nul & schtasks /Change /TN ""MicrosoftEdgeUpdateTaskMachineUA"" /Enable 2>nul & exit /b 0" },
 
         // ── Power ─────────────────────────────────────────────────────────────
-        new() { Id="pow3", Category="Power", Tier=TweakTier.Extreme, Name="Ultimate Performance", Description="Unlock AND activate the hidden Ultimate Performance power plan — max clocks, best sustained FPS on a desktop with real cooling. On a thermally-limited laptop this can do the opposite: confirmed case of a laptop gaining ~100 FPS by switching back to the Windows-recommended Balanced plan, because \"always max power\" removed its thermal recovery window and made it throttle harder. If you're on a laptop, test FPS before/after — don't assume this helps.",
+        new() { Id="pow3", Category="Power", Tier=TweakTier.Extreme, Name="Ultimate Performance", Description="Unlock and activate the Ultimate Performance plan. It keeps the CPU at high clocks even when idle, so it uses more power and runs hotter. On a laptop this can lower performance through throttling.",
             // Detects an already-unlocked Ultimate Performance plan by GUID, not by name: powercfg's
             // scheme names are shown in the OS display language ("Ultimate Performance" in English,
             // "Desempenho Máximo" in Portuguese, etc.), so matching the English string only worked on
@@ -318,30 +235,15 @@ public static class TweakCatalog
         new() { Id="pow6", Category="Power", Tier=TweakTier.Safe, Name="Disable Fast Startup", Description="Ensure a clean boot, avoid stale driver state.",
             ApplyCmd=@"reg add ""HKLM\SYSTEM\CurrentControlSet\Control\Session Manager\Power"" /v HiberbootEnabled /t REG_DWORD /d 0 /f", RevertCmd=@"reg add ""HKLM\SYSTEM\CurrentControlSet\Control\Session Manager\Power"" /v HiberbootEnabled /t REG_DWORD /d 1 /f" },
 
-        // ── Latency ───────────────────────────────────────────────────────────
-        new() { Id="lat2", Category="Latency", Tier=TweakTier.Safe, Name="NTFS Optimization", Description="Tune NTFS memory usage and disable last-access stamps.",
-            ApplyCmd="fsutil behavior set memoryusage 2 && fsutil behavior set disablelastaccess 1", RevertCmd="fsutil behavior set memoryusage 1 && fsutil behavior set disablelastaccess 0" },
-        new() { Id="lat5", Category="Latency", Tier=TweakTier.Safe, Name="No 8.3 Names", Description="Disable NTFS 8.3 short-name generation. Faster file creation.",
-            ApplyCmd="fsutil behavior set disable8dot3 1", RevertCmd="fsutil behavior set disable8dot3 0" },
 
         // ── Game ──────────────────────────────────────────────────────────────
         new() { Id="gm0", Category="Game", Tier=TweakTier.Safe, Name="Auto Game Boost", Description="Automatically detects when a fullscreen game is running, raises its priority and turns off power throttling for it. Everything restores when the game closes. No per-game setup.",
             ApplyCmd="ENGINE:autoboost:on", RevertCmd="ENGINE:autoboost:off" },
-        new() { Id="gm10", Category="Game", Tier=TweakTier.Safe, Name="Game-Time Power Plan", Description="Switch to the VOIDTUNE Performance power plan the moment a fullscreen game starts, and back to your normal plan when it closes — max clocks during play, normal power/heat/noise the rest of the time (the pattern Bitsum recommends instead of running an aggressive plan 24/7). Needs the \"VOIDTUNE Power Plan\" tweak applied so there's a plan to switch to.",
+        new() { Id="gm10", Category="Game", Tier=TweakTier.Safe, Name="Game-Time Power Plan", Description="Switch to the VOIDTUNE Performance power plan when a fullscreen game starts, and back to your normal plan when it closes. Needs the \"VOIDTUNE Power Plan\" tweak applied so there is a plan to switch to.",
             ApplyCmd="ENGINE:gametimepower:on", RevertCmd="ENGINE:gametimepower:off" },
         new() { Id="gm1", Category="Game", Tier=TweakTier.Safe, Name="Game Mode", Description="Enable Windows Game Mode.",
             ApplyCmd=@"reg add ""HKCU\Software\Microsoft\GameBar"" /v AllowAutoGameMode /t REG_DWORD /d 1 /f", RevertCmd=@"reg add ""HKCU\Software\Microsoft\GameBar"" /v AllowAutoGameMode /t REG_DWORD /d 0 /f" },
-        new() { Id="gm2", Category="Game", Tier=TweakTier.Safe, Name="MMCSS Games = High", Description="High scheduling category for game tasks.",
-            ApplyCmd=@"reg add ""HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Multimedia\SystemProfile\Tasks\Games"" /v ""Scheduling Category"" /t REG_SZ /d High /f", RevertCmd=@"reg add ""HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Multimedia\SystemProfile\Tasks\Games"" /v ""Scheduling Category"" /t REG_SZ /d Medium /f" },
-        new() { Id="gm3", Category="Game", Tier=TweakTier.Extreme, Name="No Overlay Hooks", Description="Disable fullscreen-exclusive overlay hooks.",
-            ApplyCmd=@"reg add ""HKCU\System\GameConfigStore"" /v GameDVR_FSEBehavior /t REG_DWORD /d 2 /f", RevertCmd=@"reg delete ""HKCU\System\GameConfigStore"" /v GameDVR_FSEBehavior /f" },
-        new() { Id="gm4", Category="Game", Tier=TweakTier.Safe, Name="Fullscreen Optim Off", Description="Disable DWM fullscreen optimizations for lower input lag.",
-            ApplyCmd=@"reg add ""HKCU\System\GameConfigStore"" /v GameDVR_DXGIHonorFSEWindowsCompatible /t REG_DWORD /d 1 /f && reg add ""HKCU\System\GameConfigStore"" /v GameDVR_FSEBehaviorMode /t REG_DWORD /d 2 /f", RevertCmd=@"reg delete ""HKCU\System\GameConfigStore"" /v GameDVR_DXGIHonorFSEWindowsCompatible /f 2>nul & reg delete ""HKCU\System\GameConfigStore"" /v GameDVR_FSEBehaviorMode /f 2>nul & exit /b 0" },
-        new() { Id="gm5", Category="Game", Tier=TweakTier.Safe, Name="DWM Flush Rate", Description="Force DWM to flush every frame, reduces microstutter.",
-            ApplyCmd=@"reg add ""HKCU\Software\Microsoft\Windows\DWM"" /v Flush /t REG_DWORD /d 1 /f", RevertCmd=@"reg delete ""HKCU\Software\Microsoft\Windows\DWM"" /v Flush /f" },
-        new() { Id="gm6", Category="Game", Tier=TweakTier.Safe, Name="CPU Priority Games", Description="Boost game thread priority via MMCSS.",
-            ApplyCmd=@"reg add ""HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Multimedia\SystemProfile\Tasks\Games"" /v Priority /t REG_DWORD /d 6 /f && reg add ""HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Multimedia\SystemProfile\Tasks\Games"" /v ""SFIO Priority"" /t REG_SZ /d High /f", RevertCmd=@"reg add ""HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Multimedia\SystemProfile\Tasks\Games"" /v Priority /t REG_DWORD /d 2 /f & reg add ""HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Multimedia\SystemProfile\Tasks\Games"" /v ""SFIO Priority"" /t REG_SZ /d Normal /f" },
-        new() { Id="gm8", Category="Game", Tier=TweakTier.Safe, Name="No USB Suspend", Description="Prevent USB devices powering off mid-game (input stutter).",
+        new() { Id="gm8", Category="Game", Tier=TweakTier.Safe, Name="No USB Suspend", Description="Stop Windows suspending idle USB devices. Only useful if a device drops out or is slow to wake; uses slightly more power.",
             ApplyCmd=@"reg add ""HKLM\SYSTEM\CurrentControlSet\Services\USB"" /v DisableSelectiveSuspend /t REG_DWORD /d 1 /f", RevertCmd=@"reg add ""HKLM\SYSTEM\CurrentControlSet\Services\USB"" /v DisableSelectiveSuspend /t REG_DWORD /d 0 /f" },
         // VoidtunePrev* values hold the setting from before apply; 2 means it did not exist.
         new() { Id="gm9", NeedsReboot=true, Category="Game", Tier=TweakTier.Extreme, Name="GPU MSI Mode", Description="Enable Message Signaled Interrupts on the GPU only, if supported. Can lower DPC latency, but on some GPU/driver combos it does the opposite and adds stutter. Opt-in; takes effect after reboot.",
@@ -364,22 +266,10 @@ public static class TweakCatalog
             ApplyCmd=@"reg add ""HKLM\SOFTWARE\Policies\Microsoft\Windows\DeliveryOptimization"" /v DODownloadMode /t REG_DWORD /d 0 /f & exit /b 0", RevertCmd=@"reg delete ""HKLM\SOFTWARE\Policies\Microsoft\Windows\DeliveryOptimization"" /v DODownloadMode /f 2>nul & exit /b 0" },
 
         // ── Storage ───────────────────────────────────────────────────────────
-        new() { Id="stor1", Category="Storage", Tier=TweakTier.Safe, Name="StorAHCI MSI Mode", Description="Enable MSI for storage controllers (NVMe/SATA AHCI).",
-            ApplyCmd=@"PS:Get-ChildItem 'HKLM:\SYSTEM\CurrentControlSet\Enum\PCI' -EA SilentlyContinue | Get-ChildItem -EA SilentlyContinue | ForEach-Object { $p=Get-ItemProperty $_.PSPath -EA SilentlyContinue; if($p.Class -match 'SCSIAdapter|HDC'){ $msi=Join-Path $_.PSPath 'Device Parameters\Interrupt Management\MessageSignaledInterruptProperties'; if(!(Test-Path $msi)){New-Item $msi -Force -EA SilentlyContinue|Out-Null}; if ($null -eq (Get-ItemProperty $msi -EA SilentlyContinue).VoidtunePrevMSI) { $old = (Get-ItemProperty $msi -EA SilentlyContinue).MSISupported; New-ItemProperty $msi -Name VoidtunePrevMSI -Value $(if ($null -eq $old) { 2 } else { $old }) -PropertyType DWord -Force -EA SilentlyContinue | Out-Null }; Set-ItemProperty $msi MSISupported 1 -EA SilentlyContinue } }", RevertCmd=@"PS:Get-ChildItem 'HKLM:\SYSTEM\CurrentControlSet\Enum\PCI' -EA SilentlyContinue | Get-ChildItem -EA SilentlyContinue | ForEach-Object { $p=Get-ItemProperty $_.PSPath -EA SilentlyContinue; if($p.Class -match 'SCSIAdapter|HDC'){ $msi=Join-Path $_.PSPath 'Device Parameters\Interrupt Management\MessageSignaledInterruptProperties'; $s = (Get-ItemProperty $msi -EA SilentlyContinue).VoidtunePrevMSI; if ($null -ne $s) { if ($s -eq 2) { Remove-ItemProperty $msi -Name MSISupported -EA SilentlyContinue } else { Set-ItemProperty $msi MSISupported $s -EA SilentlyContinue }; Remove-ItemProperty $msi -Name VoidtunePrevMSI -EA SilentlyContinue } } }" },
-        new() { Id="stor2", Category="Storage", Tier=TweakTier.Safe, Name="Enable Write Cache", Description="Enable disk write caching for better sequential write performance.",
-            ApplyCmd=@"PS:Get-WmiObject Win32_DiskDrive -EA SilentlyContinue | ForEach-Object { $id=$_.PNPDeviceID; $k=""HKLM:\SYSTEM\CurrentControlSet\Enum\$id\Device Parameters\Disk""; if(!(Test-Path $k)){New-Item $k -Force -EA SilentlyContinue|Out-Null}; if ($null -eq (Get-ItemProperty $k -EA SilentlyContinue).VoidtunePrevWriteCache) { $old = (Get-ItemProperty $k -EA SilentlyContinue).UserWriteCacheSetting; New-ItemProperty $k -Name VoidtunePrevWriteCache -Value $(if ($null -eq $old) { 2 } else { $old }) -PropertyType DWord -Force -EA SilentlyContinue | Out-Null }; Set-ItemProperty $k UserWriteCacheSetting 1 -EA SilentlyContinue }", RevertCmd=@"PS:Get-WmiObject Win32_DiskDrive -EA SilentlyContinue | ForEach-Object { $id=$_.PNPDeviceID; $k=""HKLM:\SYSTEM\CurrentControlSet\Enum\$id\Device Parameters\Disk""; $s = (Get-ItemProperty $k -EA SilentlyContinue).VoidtunePrevWriteCache; if ($null -ne $s) { if ($s -eq 2) { Remove-ItemProperty $k -Name UserWriteCacheSetting -EA SilentlyContinue } else { Set-ItemProperty $k UserWriteCacheSetting $s -EA SilentlyContinue }; Remove-ItemProperty $k -Name VoidtunePrevWriteCache -EA SilentlyContinue } }" },
         new() { Id="stor3", Category="Storage", Tier=TweakTier.Safe, Name="TRIM All SSDs", Description="Run TRIM optimisation on all fixed drives now (one-shot).",
             ApplyCmd=@"PS:Get-Volume | Where-Object {$_.DriveType -eq 'Fixed' -and $_.DriveLetter} | ForEach-Object { try { Optimize-Volume -DriveLetter $_.DriveLetter -ReTrim -EA SilentlyContinue } catch {} }", RevertCmd="" },
-        new() { Id="stor4", Category="Storage", Tier=TweakTier.Safe, Name="NTFS Disable Encrypt", Description="Disable NTFS on-disk encryption overhead (not BitLocker).",
-            ApplyCmd="fsutil behavior set disableencryption 1", RevertCmd="fsutil behavior set disableencryption 0" },
-        new() { Id="stor5", Category="Storage", Tier=TweakTier.Safe, Name="NTFS Large MFT", Description="Reserve maximum MFT space (zone 4) to reduce fragmentation.",
-            ApplyCmd="fsutil behavior set mftzone 4", RevertCmd="fsutil behavior set mftzone 1" },
-        new() { Id="stor6", Category="Storage", Tier=TweakTier.Extreme, Name="Disable NTFS Journal", Description="Delete the NTFS change journal on C:. Breaks VSS shadow copies.",
-            ApplyCmd="fsutil usn queryjournal C: >nul 2>&1 && fsutil usn deletejournal /D C: & exit /b 0", RevertCmd="fsutil usn createjournal m=0x10000000 a=0x800000 C:" },
 
         // ── Audio ─────────────────────────────────────────────────────────────
-        new() { Id="aud2", Category="Audio", Tier=TweakTier.Safe, Name="MMCSS Audio = High", Description="High scheduling for the audio thread. Lower underrun risk.",
-            ApplyCmd=@"reg add ""HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Multimedia\SystemProfile\Tasks\Audio"" /v Priority /t REG_DWORD /d 6 /f & reg add ""HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Multimedia\SystemProfile\Tasks\Audio"" /v ""Scheduling Category"" /t REG_SZ /d High /f & reg add ""HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Multimedia\SystemProfile\Tasks\Audio"" /v ""SFIO Priority"" /t REG_SZ /d High /f & exit /b 0", RevertCmd=@"reg add ""HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Multimedia\SystemProfile\Tasks\Audio"" /v Priority /t REG_DWORD /d 2 /f & reg add ""HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Multimedia\SystemProfile\Tasks\Audio"" /v ""Scheduling Category"" /t REG_SZ /d Medium /f & reg add ""HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Multimedia\SystemProfile\Tasks\Audio"" /v ""SFIO Priority"" /t REG_SZ /d Normal /f" },
         new() { Id="aud4", Category="Audio", Tier=TweakTier.Extreme, Name="Disable Auto Ducking", Description="Stop Windows lowering other audio when comms apps are active.",
             ApplyCmd=@"reg add ""HKCU\Software\Microsoft\Multimedia\Audio"" /v UserDuckingPreference /t REG_DWORD /d 3 /f", RevertCmd=@"reg delete ""HKCU\Software\Microsoft\Multimedia\Audio"" /v UserDuckingPreference /f 2>nul & exit /b 0" },
 
@@ -528,8 +418,6 @@ public static class TweakCatalog
             ApplyCmd="powercfg -setactive 381b4222-f694-41f0-9685-ff5bb260df2e", RevertCmd="" },
         new() { Id="rst3", Category="Restore", Tier=TweakTier.Safe, Name="Re-enable Services", Description="Restore SysMain and DiagTrack to automatic.",
             ApplyCmd="sc config SysMain start= auto & sc start SysMain & sc config DiagTrack start= auto & sc start DiagTrack & exit /b 0", RevertCmd="" },
-        new() { Id="rst4", Category="Restore", Tier=TweakTier.Safe, Name="Restore Visual FX", Description="Re-enable Windows animations and effects.",
-            ApplyCmd=@"reg add ""HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\VisualEffects"" /v VisualFXSetting /t REG_DWORD /d 0 /f", RevertCmd="" },
         new() { Id="rst5", Category="Restore", Tier=TweakTier.Safe, Name="Fix Stutter — Restore Memory Defaults", Description="Undoes the memory tweaks that stall a DRAM-less SSD under disk load: re-enables RAM compression, resets NTFS memory usage, re-enables page combining, and clears any leftover DPC-watchdog override. Use this if games/audio freeze for a few seconds during big file transfers or Windows Update.",
             ApplyCmd="PS:try { Enable-MMAgent -MemoryCompression -EA SilentlyContinue } catch {}; fsutil behavior set memoryusage 1 | Out-Null; " +
                      @"reg add ""HKLM\SYSTEM\CurrentControlSet\Control\Session Manager\Memory Management"" /v DisablePageCombining /t REG_DWORD /d 0 /f | Out-Null; " +

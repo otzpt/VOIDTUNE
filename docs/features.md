@@ -24,7 +24,7 @@ Registry-backed toggles for theme, transparency, rounded corners, taskbar layout
 
 ## Latency
 
-Latency report covering timer resolution, uncached disk reads, memory access and network ping. The score out of 100 takes off points for a coarse timer, slow disk reads, slow memory and poor network results, and lists what it found.
+Latency report covering uncached disk reads, memory access and network ping. The score out of 100 takes off points for slow disk reads, slow memory and poor network results, and lists what it found.
 
 ## Benchmarks
 

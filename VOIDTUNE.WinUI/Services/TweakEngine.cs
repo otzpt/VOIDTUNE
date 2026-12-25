@@ -53,7 +53,7 @@ public sealed class TweakEngine
         _initialized = true;
         // Recall repair runs FIRST — it removes damage signatures left by tweaks older versions
         // shipped and later recalled, before state reconciliation reads the registry.
-        try { await RecallRepairService.RunAsync(); } catch { /* best-effort */ }
+        try { await RecallRepairService.RunAsync(async cmd => (await CommandRunner.ExecAsync(cmd)).Ok); } catch { /* best-effort */ }
         try { await Task.Run(LoadState); } catch { /* corrupt reg / access — keep saved state */ }
         try { if (AppSettingsStore.AutoGameBoost || AppSettingsStore.GameTimePowerPlan) GameWatcherService.Start(); } catch { /* never block startup */ }
 
