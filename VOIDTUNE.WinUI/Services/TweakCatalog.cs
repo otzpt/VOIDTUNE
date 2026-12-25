@@ -55,7 +55,7 @@ public static class TweakCatalog
         // to Vmin shift under pinned clocks. Both take the Balanced-based plan, like laptops do.
         if (HardwareInfo.IsLaptop || HardwareInfo.Cpu.PrefersBalancedPlan)
         {
-            // VOIDTUNE Power Plan — laptop profile. Basis (one machine):
+            // VOIDTUNE Power Plan, laptop profile. Basis (one machine):
             // a field test on an i7-8750H Legion showed Balanced BEAT a max-performance plan by
             // ~100 FPS (thermal headroom > pinned clocks on cooling-limited hardware), so the
             // laptop plan starts from a BALANCED duplicate and adds only the settings that

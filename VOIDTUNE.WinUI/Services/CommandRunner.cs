@@ -51,6 +51,15 @@ public static class CommandRunner
 
             // UTF-8 with BOM so PowerShell/cmd decode non-ASCII in the script correctly.
             await File.WriteAllTextAsync(file, body, new System.Text.UTF8Encoding(true));
+
+            // This process is elevated but %TEMP% is writable by the normal user. Hold the file open
+            // without write or delete sharing until the script exits, so it can't be swapped, and
+            // check that it wasn't changed before the lock was taken.
+            using var locked = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.Read);
+            using var reader = new StreamReader(locked);
+            if (await reader.ReadToEndAsync() != body)
+                return new CommandResult(false, "The temporary script was modified by another program, so it was not run.");
+
             return powershell
                 ? await RunAsync(PowerShellPath, $"-NoProfile -ExecutionPolicy Bypass -File \"{file}\"")
                 : await RunAsync("cmd.exe", $"/c \"{file}\"");
