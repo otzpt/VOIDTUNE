@@ -36,17 +36,6 @@ public sealed class VoidSchedulerService
     private Topology? _topo;
     public Topology GetTopology() => _topo ??= DetectTopology();
 
-    /// <summary>True on Intel hybrid (P/E) or AMD multi-CCD parts — where core placement matters.
-    /// Guarded so a detection failure never breaks catalog construction.</summary>
-    public static bool IsHybridCpu
-    {
-        get
-        {
-            try { return Instance.GetTopology().Kind is "Intel hybrid" or "AMD multi-CCD"; }
-            catch { return false; }
-        }
-    }
-
     private struct Cpu { public int Logical; public int Core; public int Llc; public int Eff; }
 
     private static Topology DetectTopology()

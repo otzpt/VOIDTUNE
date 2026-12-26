@@ -49,7 +49,7 @@ public sealed partial class SettingsPage : Page
                 DefaultButton = ContentDialogButton.Primary,
                 XamlRoot = this.XamlRoot,
             };
-            if (await dlg.ShowAsync() == ContentDialogResult.Primary)
+            if (await dlg.ShowQueuedAsync() == ContentDialogResult.Primary)
                 AppSettingsStore.DevMode = true;
             else
                 DevModeToggle.IsOn = false;   // user backed out

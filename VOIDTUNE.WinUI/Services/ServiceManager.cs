@@ -19,7 +19,7 @@ public sealed class ServiceManager
     {
         ("DiagTrack",          "Windows Telemetry — safe to disable"),
         ("dmwappushservice",   "WAP Push Routing — telemetry relay"),
-        ("SysMain",            "Superfetch — useless on SSD"),
+        ("SysMain",            "Superfetch: app preloading and memory management"),
         ("WSearch",            "Windows Search indexing — heavy on HDD"),
         ("Spooler",            "Print Spooler — disable if no printer"),
         ("RemoteRegistry",     "Remote Registry — security risk"),
@@ -58,7 +58,7 @@ public sealed class ServiceManager
 
     private static readonly string[] GamingDisable =
     {
-        "DiagTrack", "dmwappushservice", "SysMain", "WSearch",
+        "DiagTrack", "dmwappushservice", "WSearch",
         "XblAuthManager", "XblGameSave", "XboxNetApiSvc", "XboxGipSvc",
         "MapsBroker", "WMPNetworkSvc", "Fax", "DoSvc", "WbioSrvc",
         "TabletInputService", "lfsvc", "AJRouter", "SEMgrSvc",

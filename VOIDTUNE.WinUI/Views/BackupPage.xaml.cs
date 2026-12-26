@@ -47,7 +47,7 @@ public sealed partial class BackupPage : Page
             DefaultButton = ContentDialogButton.Close,
             XamlRoot = this.XamlRoot,
         };
-        if (await dlg.ShowAsync() != ContentDialogResult.Primary) return;
+        if (await dlg.ShowQueuedAsync() != ContentDialogResult.Primary) return;
 
         BusyRing.IsActive = true;
         var (ok, fail) = await BackupService.RestoreAsync(b);

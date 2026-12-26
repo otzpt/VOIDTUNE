@@ -4,7 +4,6 @@ using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Net.NetworkInformation;
-using System.Runtime.InteropServices;
 using System.Threading.Tasks;
 
 namespace VOIDTUNE.WinUI.Services;
@@ -23,28 +22,14 @@ public sealed class LatencyReport
     public List<string> Issues { get; } = new();
 }
 
-/// <summary>System latency probes, ported from modules/drivers.ps1 (timer, disk, memory, network, DPC heuristic).</summary>
+/// <summary>System latency probes, ported from modules/drivers.ps1 (disk, memory, network, DPC heuristic).</summary>
 public static class LatencyService
 {
-    [DllImport("ntdll.dll")]
-    private static extern int NtQueryTimerResolution(out uint min, out uint max, out uint cur);
-
     private static readonly string[] PingHosts = { "1.1.1.1", "8.8.8.8", "google.com" };
 
     public static Task<LatencyReport> RunAsync() => Task.Run(() =>
     {
         var rep = new LatencyReport();
-
-        // ── Timer resolution ────────────────────────────────────────────────
-        double curMs = 15.6;
-        try
-        {
-            NtQueryTimerResolution(out _, out _, out uint cur);
-            curMs = Math.Round(cur / 10000.0, 3);
-        }
-        catch { /* ignore */ }
-        rep.Metrics.Add(new("TIMER RESOLUTION", $"{curMs} ms", curMs <= 1.5 ? "#22C55E" : "#F59E0B"));
-        if (curMs > 1.5) { rep.Issues.Add($"Timer resolution is {curMs} ms (ideal ≤ 0.5 ms) — apply the High-Precision Timer tweak."); rep.Score -= 20; }
 
         // ── Disk latency (random 4KB reads) ─────────────────────────────────
         // Written with WriteThrough and read back through FILE_FLAG_NO_BUFFERING: a plain

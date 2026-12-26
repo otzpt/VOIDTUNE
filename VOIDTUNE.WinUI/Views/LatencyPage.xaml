@@ -16,7 +16,7 @@
             <Grid>
                 <StackPanel Spacing="3">
                     <TextBlock Text="Latency" FontSize="30" FontWeight="Bold" />
-                    <TextBlock Text="TIMER · DISK · MEMORY · NETWORK" FontFamily="Consolas" FontSize="12"
+                    <TextBlock Text="DISK · MEMORY · NETWORK" FontFamily="Consolas" FontSize="12"
                                Foreground="{StaticResource BrandVioletSoft}" />
                 </StackPanel>
                 <Button x:Name="RunBtn" HorizontalAlignment="Right" VerticalAlignment="Top"

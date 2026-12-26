@@ -8,9 +8,7 @@ namespace VOIDTUNE.WinUI.Services;
 
 /// <summary>
 /// Read-only checks for the big FPS levers VOIDTUNE cannot set itself (they live in the BIOS
-/// or the GPU driver), surfaced as advice. The single biggest one: RAM running at JEDEC default
-/// instead of its rated XMP/EXPO speed — worth far more FPS on most systems than any registry
-/// tweak, and invisible unless something tells the user to look.
+/// or the GPU driver), surfaced as advice, such as RAM running at the JEDEC default instead of its rated XMP/EXPO speed.
 /// </summary>
 public static class HardwareAdvisor
 {
@@ -38,8 +36,8 @@ public static class HardwareAdvisor
                 if (running < rated * 0.95)
                     findings.Add(
                         $"Your RAM is rated for {rated} MT/s but is running at {running} MT/s — " +
-                        "XMP (Intel) / EXPO (AMD) is likely disabled in the BIOS. Enabling it is " +
-                        "usually worth more FPS than every software tweak combined, especially for 1% lows.");
+                        "XMP (Intel) / EXPO (AMD) is likely disabled in the BIOS. Enabling it " +
+                        "runs the memory at its rated speed.");
             }
         }
         catch { /* advisory only — never fail loudly */ }

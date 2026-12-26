@@ -112,7 +112,7 @@ public static class ApplyPreviewDialog
             XamlRoot = root,
         };
 
-        if (await dlg.ShowAsync() != ContentDialogResult.Primary) return null;
+        if (await dlg.ShowQueuedAsync() != ContentDialogResult.Primary) return null;
         return checks.Where(c => c.Box.IsChecked == true).Select(c => c.Tweak).ToList();
     }
 
@@ -138,6 +138,6 @@ public static class ApplyPreviewDialog
             DefaultButton = ContentDialogButton.Close,
             XamlRoot = root,
         };
-        return await dlg.ShowAsync() == ContentDialogResult.Primary;
+        return await dlg.ShowQueuedAsync() == ContentDialogResult.Primary;
     }
 }

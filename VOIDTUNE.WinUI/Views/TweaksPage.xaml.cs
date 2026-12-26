@@ -22,7 +22,6 @@ public sealed partial class TweaksPage : Page
         ("CPU",        "CPU",              "\uE950", "#A78BFA"),
         ("GPU",        "GPU",              "\uF211", "#B095F4"),
         ("RAM",        "Memory",           "\uEEA0", "#38BDF8"),
-        ("Latency",    "Latency",          "\uE9D9", "#F59E0B"),
         ("Network",    "Network",          "\uE839", "#22D3EE"),
         ("Power",      "Power",            "\uE945", "#FBBF24"),
         ("Storage",    "Storage",          "\uE74E", "#34D399"),
@@ -175,7 +174,13 @@ public sealed partial class TweaksPage : Page
         if (on && t.Tier == TweakTier.Extreme)
         {
             bool confirmed = await ApplyPreviewDialog.ConfirmExtremeAsync(this.XamlRoot, t);
-            if (!confirmed) { ts.IsOn = false; return; }   // declined — undo the visual flip; guard skips the echo
+            if (!confirmed)
+            {
+                // Undo the visual flip; the guard above skips the echo. The list may have reused this
+                // switch for another tweak while the dialog was open, and flipping that would revert it.
+                if (ts.DataContext == t) ts.IsOn = t.Applied;
+                return;
+            }
         }
 
         ts.IsEnabled = false;
@@ -184,7 +189,7 @@ public sealed partial class TweaksPage : Page
             : await _engine.RevertAsync(new[] { t });
         ts.IsEnabled = true;
 
-        ts.IsOn = t.Applied;           // sync switch to the real result (engine already saved state)
+        if (ts.DataContext == t) ts.IsOn = t.Applied;   // sync switch to the real result (engine already saved state)
         UpdateCount();
         ShowStatus(fail > 0
             ? $"{t.Name}: couldn't {(on ? "apply" : "revert")}."
@@ -277,14 +282,18 @@ public sealed partial class TweaksPage : Page
             }
         });
 
-        _ = dlg.ShowAsync();
+        bool done = false;
+        dlg.Opened += (_, _) => { if (done) dlg.Hide(); };   // the work ended while this waited its turn
+        var closed = dlg.ShowQueuedAsync();
         try
         {
             return await op(progress);
         }
         finally
         {
+            done = true;
             dlg.Hide();
+            await closed;
         }
     }
 
