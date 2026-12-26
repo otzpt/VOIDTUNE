@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=VOIDTUNE
+Comment=Hardware readings and CPU settings
+Exec=voidtune-gtk
+Icon=io.github.otzpt.voidtune
+Categories=System;Monitor;

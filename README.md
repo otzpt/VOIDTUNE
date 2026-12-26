@@ -50,6 +50,10 @@ Download from [Releases](https://github.com/otzpt/VOIDTUNE/releases):
 
 Release builds are currently unsigned, so expect a SmartScreen "unknown publisher" warning. The in-app updater checks each download against the SHA-256 digest GitHub publishes for the release. VOIDTUNE has applied to the [SignPath Foundation](https://signpath.io/solutions/open-source-community)'s free code-signing program for open source projects to replace this with a real trusted certificate.
 
+## Linux
+
+A separate native program in C, with a command and a GTK 4 window. It shows temperatures, fans, clocks and power, and changes a few CPU settings with undo. It has none of the Windows tweaks. See [linux/README.md](linux/README.md).
+
 ## Usage
 
 Launch VOIDTUNE; it elevates automatically. On the Tweaks page, browse by category or tier and apply individually, or use Apply SAFE / Apply EXTREME to review and confirm a batch. Every applied tweak can be reverted from the same page or from Restore.
