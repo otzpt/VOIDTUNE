@@ -14,7 +14,7 @@ Windows restore point before applying anything. Use it at your own risk.
 
 ## Status
 
-0.8.21, actively maintained. Windows 10 (build 19041+) and Windows 11, x64.
+0.8.22, actively maintained. Windows 10 (build 19041+) and Windows 11, x64.
 
 ## Why VOIDTUNE
 

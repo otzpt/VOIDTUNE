@@ -1,6 +1,9 @@
 # Changelog
 
-## 0.8.22 - unreleased
+## 0.8.22 - 2026-12-26
+
+### Added
+- A separate native Linux program in `linux/`: a terminal command and a GTK 4 window that show temperatures, fans, clocks, power and memory, and change a few settings the Linux kernel documents. Changes last until a restart, and one button undoes them
 
 ### Fixed
 - Group svchost Processes reverted to a 380000 KB threshold instead of removing the value
