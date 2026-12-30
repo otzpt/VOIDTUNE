@@ -4,6 +4,8 @@
 
 ### Fixed
 - Startup no longer says it could not undo a removed tweak when the value was already gone
+- The portable version could not update itself from a folder with an accent or an apostrophe in its path
+- The standalone exe closed to update itself but stayed on the old version. It now links to the download instead
 
 ## 0.8.22 - 2026-12-26
 
