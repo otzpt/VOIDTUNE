@@ -91,31 +91,41 @@ public static class RegDiffService
             .ToList();
     }
 
-    /// <summary>Renders diff rows as ready-to-use reg add / reg delete commands.</summary>
-    public static string ToCommands(IEnumerable<DiffRow> rows, string root)
+    /// <summary>
+    /// Renders diff rows as one line of reg add commands for a Tweak Lab command block. Rows that
+    /// can't be written safely, or don't fit in one cmd line, are left out and counted.
+    /// </summary>
+    public static (string Commands, int Skipped) ToCommands(IEnumerable<DiffRow> rows, string root)
     {
+        const int maxLength = 8000;   // cmd.exe rejects a command line over 8191 characters
         var sb = new StringBuilder();
+        int skipped = 0;
         foreach (var r in rows)
         {
-            string fullKey = r.Key.Length == 0 ? root : root + "\\" + r.Key;
-            string name = r.Name.Length == 0 ? "(Default)" : r.Name;
-            string qn = name.Contains(' ') ? $"\"{name}\"" : name;
-
-            if (r.Change == "REMOVED")
+            // REMOVED puts the old value back; ADDED / CHANGED write the new one.
+            string value = r.Change == "CHANGED" ? r.Detail.Split("  →  ").Last() : r.Detail;
+            string kind = KindOf(value);
+            string? key = Quote(r.Key.Length == 0 ? root : root + "\\" + r.Key);
+            string? name = r.Name.Length == 0 ? null : Quote(r.Name);
+            string? data = Quote(value[(value.IndexOf(':') + 1)..]);
+            string line = $"reg add {key} /v {name} /t {kind} /d {data} /f";
+            if (kind.Length == 0 || key is null || name is null || data is null || sb.Length + line.Length > maxLength)
             {
-                sb.AppendLine($"reg add \"{fullKey}\" /v {qn} /t {KindOf(r.Detail)} /d {DataOf(r.Detail)} /f   :: restore removed value");
+                skipped++;
                 continue;
             }
-            // ADDED / CHANGED → the new value is the target state
-            string newPart = r.Change == "CHANGED" ? r.Detail.Split("  →  ").Last() : r.Detail;
-            string kind = KindOf(newPart);
-            if (kind.Length == 0)
-                sb.AppendLine($":: {r.Change} {fullKey} \\ {name} = {newPart}  (type not scriptable)");
-            else
-                sb.AppendLine($"reg add \"{fullKey}\" /v {qn} /t {kind} /d {DataOf(newPart)} /f");
+            if (sb.Length > 0) sb.Append(" & ");
+            sb.Append(line);
         }
-        return sb.ToString();
+        return (sb.ToString(), skipped);
     }
+
+    /// <summary>
+    /// Quotes an argument for cmd.exe and reg.exe, so characters like &amp; stay data. Null when quotes
+    /// can't protect it: a quote or trailing backslash ends them early, and cmd expands % inside them.
+    /// </summary>
+    internal static string? Quote(string arg) =>
+        arg.EndsWith('\\') || arg.Any(c => c is '"' or '%' || char.IsControl(c)) ? null : $"\"{arg}\"";
 
     // ── helpers ──────────────────────────────────────────────────────────────
 
@@ -177,11 +187,4 @@ public static class RegDiffService
         "EXPAND" => "REG_EXPAND_SZ",
         _ => "",
     };
-
-    private static string DataOf(string formatted)
-    {
-        int i = formatted.IndexOf(':');
-        string data = i < 0 ? formatted : formatted[(i + 1)..];
-        return data.Contains(' ') ? $"\"{data}\"" : data;
-    }
 }
