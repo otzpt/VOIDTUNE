@@ -213,9 +213,11 @@ public sealed partial class DevToolsPage : Page
     private void CopyDiff_Click(object sender, RoutedEventArgs e)
     {
         if (_lastDiff.Count == 0) return;
-        CopyToClipboard(RegDiffService.ToCommands(_lastDiff, _snapshotRoot));
-        DiffInfo.Message = "reg commands copied — paste them into a Tweak Lab command block.";
-        DiffInfo.Severity = InfoBarSeverity.Success;
+        var (commands, skipped) = RegDiffService.ToCommands(_lastDiff, _snapshotRoot);
+        if (commands.Length > 0) CopyToClipboard(commands);
+        DiffInfo.Message = (commands.Length > 0 ? "reg commands copied. Paste them into a Tweak Lab command block." : "Nothing was copied.")
+            + (skipped > 0 ? $" {skipped} change(s) left out: they can't be written as a safe command or don't fit in one block." : "");
+        DiffInfo.Severity = skipped > 0 ? InfoBarSeverity.Warning : InfoBarSeverity.Success;
         DiffInfo.IsOpen = true;
     }
 
@@ -293,7 +295,8 @@ public sealed partial class DevToolsPage : Page
                     string key = b.V1.Trim(), nm = b.V2.Trim(), da = b.V3.Trim();
                     if (key.Length == 0 || nm.Length == 0) continue;
                     string type = long.TryParse(da, out _) ? "REG_DWORD" : "REG_SZ";
-                    string qn = nm.Contains(' ') ? $"\"{nm}\"" : nm;
+                    string qn = RegDiffService.Quote(nm) ?? nm;
+                    if (type == "REG_SZ") da = RegDiffService.Quote(da) ?? da;
                     applies.Add($"reg add \"{key}\" /v {qn} /t {type} /d {da} /f");
                     reverts.Add($"reg delete \"{key}\" /v {qn} /f 2>nul");
                     break;

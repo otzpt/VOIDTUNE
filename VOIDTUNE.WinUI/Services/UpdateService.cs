@@ -108,6 +108,11 @@ public static class UpdateService
     public static async Task<(bool started, string message)> DownloadAndApplyAsync(UpdateInfo info, IProgress<string>? progress)
     {
         bool installed = IsInstalled;
+        // The single-file exe runs from an extraction folder under %TEMP%, so swapping files there
+        // would leave the user's exe on the old version.
+        if (!installed && !string.Equals(Path.GetDirectoryName(Environment.ProcessPath),
+                AppContext.BaseDirectory.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase))
+            return (false, $"The standalone version can't update itself. Download the new one from {info.PageUrl}");
         string url = installed && info.MsiUrl.Length > 0 ? info.MsiUrl : info.ZipUrl;
         if (url.Length == 0) url = info.MsiUrl.Length > 0 ? info.MsiUrl : info.ZipUrl;
         if (url.Length == 0) return (false, "No downloadable asset was found on the release.");
@@ -192,22 +197,40 @@ public static class UpdateService
             // without a second UAC prompt popping up after the app has already closed.
             $"$p = Start-Process msiexec.exe -ArgumentList '/i \"{msiPath}\" /qn /norestart /l*v \"{log}\"' -Wait -PassThru",
             // On failure the folder stays, so the log can be read.
-            $"if ($p.ExitCode -in 0,3010) {{ Remove-Item '{dir}' -Recurse -Force }}",
-            $"if (Test-Path '{exe}') {{ Start-Process '{exe}' }}",
+            $"if ($p.ExitCode -in 0,3010) {{ Remove-Item '{dir}' -Recurse -Force }} else {{ {ShowFailure($"Windows Installer returned $($p.ExitCode). Log: {log}")} }}",
+            $"if (Test-Path '{Quoted(exe)}') {{ Start-Process '{Quoted(exe)}' }}",
         });
-        File.WriteAllText(script, body);
+        File.WriteAllText(script, body, ScriptEncoding);
 
         Process.Start(new ProcessStartInfo(CommandRunner.PowerShellPath,
             $"-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File \"{script}\"")
         { UseShellExecute = true });
     }
 
-    // Writes a helper script that waits for this process to exit, swaps the files and relaunches.
+    // Windows PowerShell reads a script without a BOM as ANSI, which breaks accented paths.
+    private static readonly System.Text.Encoding ScriptEncoding = new System.Text.UTF8Encoding(true);
+
+    /// <summary>Escapes a path for a single-quoted PowerShell string. Curly quotes end one too.</summary>
+    private static string Quoted(string path) =>
+        System.Text.RegularExpressions.Regex.Replace(path, "['\u2018\u2019\u201A\u201B]", "$0$0");
+
+    // The app has already closed, so a failed update would otherwise look like nothing happened.
+    private static string ShowFailure(string reason) =>
+        "Add-Type -AssemblyName System.Windows.Forms; [void][Windows.Forms.MessageBox]::Show(" +
+        $"\"The update failed. {reason} Download VOIDTUNE again from https://github.com/otzpt/VOIDTUNE/releases\", 'VOIDTUNE')";
+
     private static void LaunchPortableSwap(string zipPath)
     {
-        string appDir = AppContext.BaseDirectory.TrimEnd('\\');
+        string script = WritePortableSwap(zipPath, AppContext.BaseDirectory.TrimEnd('\\'), Environment.ProcessId);
+        Process.Start(new ProcessStartInfo(CommandRunner.PowerShellPath,
+            $"-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File \"{script}\"")
+        { UseShellExecute = true });
+    }
+
+    // Writes a helper script that waits for this process to exit, swaps the files and relaunches.
+    internal static string WritePortableSwap(string zipPath, string appDir, int pid)
+    {
         string exe = Path.Combine(appDir, "VOIDTUNE.exe");
-        int pid = Environment.ProcessId;
         string dir = Path.GetDirectoryName(zipPath)!;
         string script = Path.Combine(dir, "update.ps1");
 
@@ -220,19 +243,18 @@ public static class UpdateService
             // (75 * 400ms) is generous for a clean exit and still finite either way.
             $"$vtWaited = 0; while ((Get-Process -Id {pid} -EA SilentlyContinue) -and $vtWaited -lt 30000) {{ Start-Sleep -Milliseconds 400; $vtWaited += 400 }}",
             "Start-Sleep -Seconds 1",
-            $"$tmp = '{Path.Combine(dir, "files")}'",
-            $"Expand-Archive -Path '{zipPath}' -DestinationPath $tmp -Force",
+            $"$tmp = '{Quoted(Path.Combine(dir, "files"))}'",
+            "try {",
+            $"Expand-Archive -Path '{Quoted(zipPath)}' -DestinationPath $tmp -Force -ErrorAction Stop",
             // copy extracted tree over the app folder (handles an optional top-level folder)
             "$src = if ((Get-ChildItem $tmp -File).Count -eq 0 -and (Get-ChildItem $tmp -Directory).Count -eq 1) { (Get-ChildItem $tmp -Directory)[0].FullName } else { $tmp }",
-            $"Copy-Item -Path (Join-Path $src '*') -Destination '{appDir}' -Recurse -Force",
-            $"Remove-Item '{dir}' -Recurse -Force",
-            $"Start-Process '{exe}'",
+            $"Copy-Item -Path (Join-Path $src '*') -Destination '{Quoted(appDir)}' -Recurse -Force -ErrorAction Stop",
+            $"}} catch {{ {ShowFailure("$_ Some files may be missing or mixed.")} }}",
+            $"Remove-Item '{Quoted(dir)}' -Recurse -Force",
+            $"Start-Process '{Quoted(exe)}'",
         });
-        File.WriteAllText(script, body);
-
-        Process.Start(new ProcessStartInfo(CommandRunner.PowerShellPath,
-            $"-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File \"{script}\"")
-        { UseShellExecute = true });
+        File.WriteAllText(script, body, ScriptEncoding);
+        return script;
     }
 
     private static bool IsNewer(string latest, string current)
