@@ -210,8 +210,9 @@ public static class UpdateService
     // Windows PowerShell reads a script without a BOM as ANSI, which breaks accented paths.
     private static readonly System.Text.Encoding ScriptEncoding = new System.Text.UTF8Encoding(true);
 
-    /// <summary>Escapes a path for a single-quoted PowerShell string.</summary>
-    private static string Quoted(string path) => path.Replace("'", "''");
+    /// <summary>Escapes a path for a single-quoted PowerShell string. Curly quotes end one too.</summary>
+    private static string Quoted(string path) =>
+        System.Text.RegularExpressions.Regex.Replace(path, "['\u2018\u2019\u201A\u201B]", "$0$0");
 
     private static void LaunchPortableSwap(string zipPath)
     {

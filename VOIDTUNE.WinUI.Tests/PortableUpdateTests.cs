@@ -13,7 +13,7 @@ public class PortableUpdateTests
         string root = Directory.CreateTempSubdirectory("voidtune-update-test").FullName;
         try
         {
-            string app = Directory.CreateDirectory(Path.Combine(root, "O'Brien \u00e7\u00e3o")).FullName;
+            string app = Directory.CreateDirectory(Path.Combine(root, "O'Brien O\u2019Brien \u00e7\u00e3o")).FullName;
             string work = Directory.CreateDirectory(Path.Combine(root, "work")).FullName;
             string build = Directory.CreateDirectory(Path.Combine(root, "build")).FullName;
             File.WriteAllText(Path.Combine(app, "version.txt"), "old");
