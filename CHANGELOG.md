@@ -6,6 +6,12 @@
 - Startup no longer says it could not undo a removed tweak when the value was already gone
 - The portable version could not update itself from a folder with an accent or an apostrophe in its path
 - The standalone exe closed to update itself but stayed on the old version. It now links to the download instead
+- A failed update reopened the app without saying so. It now shows what went wrong
+- Registry Diff copied commands that could not be pasted into a Tweak Lab block, failed on removed values, expanded %VARIABLES% and mishandled default values. It now copies one line and says how many changes it left out
+- Tweak Lab registry blocks failed when the text had a space in it
+
+### Security
+- Registry Diff did not quote values without spaces. A registry value written by another program could add its own command to the copied text, which then ran as administrator if saved as a tweak
 
 ## 0.8.22 - 2026-12-26
 

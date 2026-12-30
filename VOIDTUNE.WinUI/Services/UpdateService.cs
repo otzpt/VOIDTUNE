@@ -197,7 +197,7 @@ public static class UpdateService
             // without a second UAC prompt popping up after the app has already closed.
             $"$p = Start-Process msiexec.exe -ArgumentList '/i \"{msiPath}\" /qn /norestart /l*v \"{log}\"' -Wait -PassThru",
             // On failure the folder stays, so the log can be read.
-            $"if ($p.ExitCode -in 0,3010) {{ Remove-Item '{dir}' -Recurse -Force }}",
+            $"if ($p.ExitCode -in 0,3010) {{ Remove-Item '{dir}' -Recurse -Force }} else {{ {ShowFailure($"Windows Installer returned $($p.ExitCode). Log: {log}")} }}",
             $"if (Test-Path '{Quoted(exe)}') {{ Start-Process '{Quoted(exe)}' }}",
         });
         File.WriteAllText(script, body, ScriptEncoding);
@@ -213,6 +213,11 @@ public static class UpdateService
     /// <summary>Escapes a path for a single-quoted PowerShell string. Curly quotes end one too.</summary>
     private static string Quoted(string path) =>
         System.Text.RegularExpressions.Regex.Replace(path, "['\u2018\u2019\u201A\u201B]", "$0$0");
+
+    // The app has already closed, so a failed update would otherwise look like nothing happened.
+    private static string ShowFailure(string reason) =>
+        "Add-Type -AssemblyName System.Windows.Forms; [void][Windows.Forms.MessageBox]::Show(" +
+        $"\"The update failed. {reason} Download VOIDTUNE again from https://github.com/otzpt/VOIDTUNE/releases\", 'VOIDTUNE')";
 
     private static void LaunchPortableSwap(string zipPath)
     {
@@ -239,10 +244,12 @@ public static class UpdateService
             $"$vtWaited = 0; while ((Get-Process -Id {pid} -EA SilentlyContinue) -and $vtWaited -lt 30000) {{ Start-Sleep -Milliseconds 400; $vtWaited += 400 }}",
             "Start-Sleep -Seconds 1",
             $"$tmp = '{Quoted(Path.Combine(dir, "files"))}'",
-            $"Expand-Archive -Path '{Quoted(zipPath)}' -DestinationPath $tmp -Force",
+            "try {",
+            $"Expand-Archive -Path '{Quoted(zipPath)}' -DestinationPath $tmp -Force -ErrorAction Stop",
             // copy extracted tree over the app folder (handles an optional top-level folder)
             "$src = if ((Get-ChildItem $tmp -File).Count -eq 0 -and (Get-ChildItem $tmp -Directory).Count -eq 1) { (Get-ChildItem $tmp -Directory)[0].FullName } else { $tmp }",
-            $"Copy-Item -Path (Join-Path $src '*') -Destination '{Quoted(appDir)}' -Recurse -Force",
+            $"Copy-Item -Path (Join-Path $src '*') -Destination '{Quoted(appDir)}' -Recurse -Force -ErrorAction Stop",
+            $"}} catch {{ {ShowFailure("$_ Some files may be missing or mixed.")} }}",
             $"Remove-Item '{Quoted(dir)}' -Recurse -Force",
             $"Start-Process '{Quoted(exe)}'",
         });
