@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+- Startup no longer says it could not undo a removed tweak when the value was already gone
+
 ## 0.8.22 - 2026-12-26
 
 ### Added
